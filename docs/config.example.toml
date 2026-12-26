@@ -75,17 +75,34 @@ sandbox = false
 name = "calc-sandboxed"
 transport = "stdio"
 enabled = false
+# sandbox=true 时 command/args 在容器内执行（镜像由 [sandbox].image 或下方 image 覆盖决定）
 command = "python"
 args = ["/opt/mcp/calc_server.py"]
 # sandbox = true 时用 Docker 运行：docker run -i --rm --network none --memory 256m ...
 sandbox = true
 # 只读挂载：host_path:container_path:ro（相对路径按本配置文件所在目录解析为绝对路径）
 mounts = ["examples/mcp/calc_server.py:/opt/mcp/calc_server.py:ro"]
-# 可选：覆盖 [sandbox] 默认值
+# 只注入这里显式声明的 env（不透传宿主环境变量，防密钥泄漏）
+env = {}
+# 可选：覆盖 [sandbox] 默认值（image / memory / cpus / pids_limit / network / read_only / user / startup_timeout_s）
+# image = "python:3.12-slim"
 # memory = "128m"
 # cpus = 0.25
 # pids_limit = 32
 # network = false
+# read_only = true
+# user = "65534:65534"
+# startup_timeout_s = 60.0
+
+# 沙箱隔离验证探针（可选启用；提供 net_probe / sleep / memory_bomb / env_dump / fs_probe）
+# [[mcp_servers]]
+# name = "sandbox-probe"
+# transport = "stdio"
+# enabled = false
+# command = "python"
+# args = ["/opt/mcp/sandbox_probe_server.py"]
+# sandbox = true
+# mounts = ["examples/mcp/sandbox_probe_server.py:/opt/mcp/sandbox_probe_server.py:ro"]
 
 [[mcp_servers]]
 name = "remote-tools"

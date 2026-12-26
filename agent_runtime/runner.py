@@ -13,6 +13,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from pathlib import Path
+
 from agent_runtime.config import AppConfig
 from agent_runtime.llm import LLMClient
 from agent_runtime.loop import (
@@ -66,6 +68,13 @@ class RunResult:
             "compactions": self.compactions,
             "denied_tool_calls": self.denied_tool_calls,
         }
+
+
+def config_base_dir(config: AppConfig) -> Path:
+    """配置文件所在目录（沙箱相对挂载路径的解析基准）；无配置文件时用 cwd。"""
+    if config.source_path:
+        return Path(config.source_path).resolve().parent
+    return Path.cwd()
 
 
 def _tool_call_dict(info: ToolCallInfo) -> dict[str, Any]:
@@ -131,6 +140,8 @@ class RunService:
             connect_timeout_s=config.agent.connect_timeout_s,
             tool_timeout_s=config.agent.tool_timeout_s,
             tool_output_max_chars=config.agent.tool_output_max_chars,
+            sandbox_cfg=config.sandbox,
+            base_dir=config_base_dir(config),
         )
         return cls(config, actual_store, actual_trace, actual_llm, actual_mcp)
 

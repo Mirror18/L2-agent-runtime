@@ -14,7 +14,7 @@
 - 提供 CLI（`agent run "<task>"`）与 HTTP API（`:8200`）；
 - Trace 以 JSONL 写入 `$AICODING_TRACE_DIR`，与 L1 共享 `trace_id`。
 
-## 快速开始（规划，P1 起逐步可用）
+## 快速开始（P0–P4 可用；serve/runs 待 P5）
 
 ```bash
 cd /home/mirror/projects/dev/aicoding/L2-agent-runtime
@@ -42,5 +42,7 @@ cp docs/config.example.toml agent.toml
 
 ## 当前状态
 
-P0–P1 完成（子 git、环境勘察、成熟项目调研、架构 / 规范 / 计划 / 文档骨架；依赖安装、配置校验、
-SQLite 存储、Trace 工具、`agent check`）；P2–P6 待实现，见 [`progress.md`](progress.md)。
+P0–P4 完成：子 git / 环境勘察 / 成熟项目调研 / 架构与规范骨架；依赖与配置校验、SQLite 存储、
+Trace、`agent check`；OpenAI 兼容 LLM 客户端与 MCP 双 transport 客户端；工具权限、上下文压缩、
+Agent loop、RunService 编排、`agent run` CLI；Docker 沙箱（无网络 / 内存 / CPU / 超时 / 只读 / 非 root）
+与 `docs/tool-protocol.md`、`docs/sandbox-threat-model.md`。P5–P6 待实现，见 [`progress.md`](progress.md)。

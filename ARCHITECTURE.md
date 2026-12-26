@@ -56,9 +56,9 @@ agent_runtime/runner.py                 RunService：一次 run 的唯一编排�
 | 追踪 | `agent_runtime/trace.py` | `TraceWriter(trace_dir)`：`new_trace_id()` / `new_span_id()` / `emit(kind, name, ...)`；`$AICODING_TRACE_DIR/trace.jsonl` 追加 | P1 |
 | LLM 客户端 | `agent_runtime/llm.py` | `OpenAICompatClient(base_url, api_key, timeout)`：`chat_completion(payload, trace_id, timeout?, on_delta?) -> LLMResult`（`content` / `tool_calls` / `finish_reason` / `usage` / `latency_ms`）；`LLMError` | P2 |
 | MCP 工具模型 | `agent_runtime/mcp/tools.py` | `ToolBinding(server, tool, model_name, description, parameters)`；`to_openai_tools(bindings)`；`normalize_tool_result(CallToolResult) -> (text, is_error)`；`decode_model_name()` | P2 |
-| MCP 连接 | `agent_runtime/mcp/client.py` | `MCPServerConnection(name, config, sandbox_cfg)`：`connect()` / `list_tools()` / `call_tool(name, arguments, timeout)` / `aclose()`；`MCPConnectError` / `MCPToolTimeout` | P2 |
-| MCP 管理 | `agent_runtime/mcp/manager.py` | `MCPManager(servers, sandbox_cfg)`：`ensure_started()` / `tool_bindings()` / `call_tool(binding, arguments, timeout)` / `aclose()`；server 级失败降级并记录 | P2 |
-| 沙箱 | `agent_runtime/mcp/sandbox.py` | `SandboxSpec`；`build_docker_run_args(name, image, cmd, args, spec, mounts, env) -> list[str]`；`cleanup_container(name)`；`docker_available() -> bool`；`validate_mounts()` | P4 |
+| MCP 连接 | `agent_runtime/mcp/client.py` | `MCPServerConnection(name, config, sandbox_cfg?, base_dir?)`：`connect()` / `list_tools()` / `call_tool(name, arguments, timeout)` / `terminate()`（沙箱先 `docker rm -f` 再关会话）/ `close()`；`MCPClientError` / `MCPConnectError` / `MCPToolTimeout`；`sandbox=true` 的 stdio server 用 `docker run -i --rm` 作为 SDK 的 stdio 子进程，启动超时改用 `SandboxSpec.startup_timeout_s` | P2/P4 |
+| MCP 管理 | `agent_runtime/mcp/manager.py` | `MCPManager(servers, connect_timeout_s?, tool_timeout_s?, tool_output_max_chars?, sandbox_cfg?, base_dir?)`：`ensure_started()` / `get_tools()` / `resolve()` / `resolve_canonical()` / `get_connection(name)` / `call_tool(server, tool, arguments, timeout)` / `aclose()`；server 级失败降级并记录；超时/协议异常标记失效并 `terminate()`，下次 `ensure_started()` 重连 | P2/P4 |
+| 沙箱 | `agent_runtime/mcp/sandbox.py` | `SandboxSpec`（`from_configs(sandbox, server)` 合并全局默认与单 server 覆盖）；`new_container_name(server) -> str`（`aicoding-l2-<server>-<8hex>`）；`build_docker_run_args(name, image, cmd, args, spec, mounts, env, base_dir) -> list[str]`；`resolve_mounts()` / `validate_mounts()`（`:ro` 强制、相对路径按配置目录解析、宿主路径必须存在）；`cleanup_container(name)`（拒绝非 `aicoding-l2-` 前缀）；`docker_available() -> bool`；`list_sandbox_containers() -> list[str]` | P4 |
 | 权限 | `agent_runtime/policy.py` | `ToolPolicy(allow, deny)`：`decide(server, tool) -> PolicyDecision(allowed, reason, matched_rule)`；`from_config(default_allow, default_deny, request_allow?, request_deny?)`；规则语法 `*` / `server.*` / `server.tool`，deny 优先 | P3 |
 | 上下文 | `agent_runtime/context.py` | `estimate_tokens(messages) -> int`；`needs_compaction(messages, cfg) -> bool`；`async compact_messages(messages, cfg, llm?, trace_id?, model?) -> CompactionResult`；`truncate_tool_output(text, max_chars) -> str`；`validate_message_pairing(messages) -> list[str]` | P3 |
 | ReAct 循环 | `agent_runtime/loop.py` | `async run_loop(request, cfg, llm, tools, policy, callbacks?, executor?, trace_id?) -> LoopResult`；不落盘；`LoopResult` 含 `status / final_answer / turns / tool_calls / compactions / input_tokens / output_tokens / denied_tool_calls`；`RunRequest` / `LoopCallbacks` | P3 |
@@ -218,11 +218,12 @@ POST /v1/runs 或 CLI agent run
   - `mounts`（`host_path:container_path[:ro]`）：相对路径相对**配置文件所在目录**解析为绝对路径后，
     转成 `--mount type=bind,src=...,dst=...,readonly`（必须显式 `:ro`，否则 `agent check` 报错）
 - 超时：启动 + MCP initialize 受 `sandbox.startup_timeout_s`（默认 60s）约束；单次 `tools/call` 受
-  `agent.tool_timeout_s`（默认 30s）约束；超时后 `docker rm -f <name>` 并标记该 server 连接失效。
+  `agent.tool_timeout_s`（默认 30s）约束；超时后先 `docker rm -f <name>` 杀容器再关闭会话（`terminate()`），
+  标记该 server 连接失效，下次 `ensure_started()` 重新连接（新容器名）。
 - 清理：MCP session 关闭时先退出 stdio 上下文（关 stdin → 容器 `--rm` 退出），再 `docker rm -f` 兜底；
-  容器名单登记在 `sandbox.py`，`agent check` 提示当前遗留的 `aicoding-l2-*` 容器。
+  容器名统一 `aicoding-l2-*`，`cleanup_container` 拒绝删除非该前缀容器；`agent check` 提示遗留容器。
 - 检测：`agent check` 在存在 `sandbox=true` 的 server 时调用 `docker_available()`（`docker info`），
-  不可用则退出非 0 并给出提示。
+  不可用则退出非 0 并给出提示；同时校验 `mounts`（宿主路径存在、显式 `:ro`）并提示遗留容器。
 - 沙箱威胁模型见 `docs/sandbox-threat-model.md`（P4 交付）。
 
 ### 3.7 SQLite 存储模型（`store/sqlite.py`）
@@ -314,7 +315,7 @@ tool_calls(
 
 | 命令 | 行为 |
 |---|---|
-| `agent check [--config PATH]` | 校验配置、初始化 DB、检查 docker（配置了沙箱时）、检查网关 Key 是否存在；打印摘要，失败退出非 0 |
+| `agent check [--config PATH]` | 校验配置、初始化 DB、检查 docker（配置了沙箱时，含 mounts 校验与遗留容器提示）、检查网关 Key 是否存在；打印摘要，失败退出非 0 |
 | `agent run "<task>" [--config PATH] [--model M] [--allow RULE ...] [--deny RULE ...] [--max-turns N] [--trace-id ID] [--json] [--no-stream]` | 执行一次 run；进度/工具摘要写到 stderr，最终答案写到 stdout（`--json` 输出完整结果 JSON） |
 | `agent serve [--config PATH] [--host H] [--port P]` | 启动 HTTP API（uvicorn，默认 `server.host:server.port` = `127.0.0.1:8200`） |
 | `agent runs list [--config PATH] [--limit N] [--offset N] [--status S]` | 列出运行记录 |

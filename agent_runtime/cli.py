@@ -5,14 +5,14 @@ import argparse
 import json
 import logging
 import os
-import subprocess
 import sys
 from collections.abc import Sequence
 from typing import Any
 
 from agent_runtime.config import AppConfig, ConfigError
 from agent_runtime.loop import RunRequest
-from agent_runtime.runner import RunService
+from agent_runtime.mcp import sandbox as sandbox_mod
+from agent_runtime.runner import RunService, config_base_dir
 from agent_runtime.store.sqlite import Store
 
 logger = logging.getLogger(__name__)
@@ -46,19 +46,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _docker_available() -> bool:
-    """探测本机 docker CLI + daemon 是否可用（同步子进程）。"""
-    try:
-        proc = subprocess.run(
-            ["docker", "info", "--format", "{{.ServerVersion}}"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        logger.warning("docker 探测失败: %s", exc)
-        return False
-    return proc.returncode == 0
+    """探测本机 docker CLI + daemon 是否可用（委托 `mcp.sandbox.docker_available`）。"""
+    return sandbox_mod.docker_available()
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
@@ -87,6 +76,16 @@ def _cmd_check(args: argparse.Namespace) -> int:
         if server.enabled and server.transport == "stdio" and server.sandbox
     ]
     docker_ok: bool | None = None
+    leftover_containers: list[str] = []
+    base_dir = config_base_dir(config)
+    for server in config.mcp_servers:
+        if not (server.enabled and server.transport == "stdio" and server.sandbox):
+            continue
+        try:
+            sandbox_mod.validate_mounts(server.mounts, base_dir)
+        except ValueError as exc:
+            errors.append(f"sandbox server {server.name!r} 的 mounts 校验失败: {exc}")
+
     if sandbox_servers:
         docker_ok = _docker_available()
         if not docker_ok:
@@ -94,6 +93,12 @@ def _cmd_check(args: argparse.Namespace) -> int:
                 f"存在 sandbox=true 的 MCP server {sandbox_servers}，但 docker 不可用"
                 "（需要 docker CLI 与可用 daemon）"
             )
+        else:
+            leftover_containers = sandbox_mod.list_sandbox_containers()
+            if leftover_containers:
+                warnings.append(
+                    f"发现遗留的沙箱容器 {leftover_containers}（可用 docker rm -f 清理）"
+                )
 
     key_env = config.gateway.api_key_env
     key_set = bool(os.environ.get(key_env, ""))
@@ -116,6 +121,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         ],
         "sandbox_servers": sandbox_servers,
         "docker_ok": docker_ok,
+        "leftover_sandbox_containers": leftover_containers,
         "gateway_url": config.gateway.base_url,
         "gateway_key_env": key_env,
         "gateway_key_set": key_set,

@@ -4,6 +4,6 @@
 - [x] P1 依赖 + 配置 + SQLite 存储 + Trace 工具 + `agent check` CLI
 - [x] P2 OpenAI 兼容 LLM 客户端（流式 + tool_calls）+ MCP 客户端（stdio / Streamable HTTP）
 - [x] P3 工具权限 + 上下文压缩 + Agent loop + runner + CLI `agent run`
-- [ ] P4 Docker 沙箱（无网络 / 内存 / CPU / 超时）+ `docs/tool-protocol.md`、`docs/sandbox-threat-model.md`
+- [x] P4 Docker 沙箱（无网络 / 内存 / CPU / 超时）+ `docs/tool-protocol.md`、`docs/sandbox-threat-model.md`
 - [ ] P5 HTTP API（:8200）+ 运行记录查询 + Trace 三类事件 + CLI `serve` / `runs`
 - [ ] P6 全量测试 + 真实 L1/L0 链路联调 + 文档收口 + BOUNDARY 验收对照
