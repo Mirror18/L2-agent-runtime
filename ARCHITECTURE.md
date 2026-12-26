@@ -118,12 +118,15 @@ POST /v1/runs 或 CLI agent run
 - assistant 消息即使 `content` 为空也要保留（带 `tool_calls`），保证下一轮协议合法。
 - `max_turns` 达到时 `final_answer` 取最后一条 assistant 的 `content`（可能为空），`error` 写明原因。
 - **文本 ReAct 降级协议** `agent.tool_protocol = "react_text"`（默认 `native`）：
-  - 背景：实测 L0 当前 API 忽略 `tools` 字段、不产生 `tool_calls`（见 `findings.md` 2026-12-26）；
+  - 背景：P0 实测时 L0 API 忽略 `tools` 字段、不产生 `tool_calls`；**L0 P7 已补齐原生工具调用**
+    （`tools` / `tool_choice` / `tool_calls` / `role="tool"`；L0 56 项测试 + 真实 Qwen3-0.6B 经 L1 实测通过，
+    见 `../L0-inference-engine/findings.md` §9），因此 native 是真实 L1+L0 链路的主路径；
+    `react_text` 保留为「不支持 `tools` 的模型/后端」的可选降级协议；
   - 形态：system 提示约定模型每轮只输出一个 JSON 对象：
     `{"tool": "<server>.<tool>", "arguments": {...}}` 或 `{"final_answer": "..."}`；
     `loop.py` 解析（容错提取第一个 JSON 对象）后走**同一套**工具执行/权限/记录逻辑；
   - 解析失败：追加一条提示消息让模型重试，计入轮数；连续失败达 `max_turns` 结束；
-  - 该协议不改变 native 主路径，仅用于真实 L0 + Qwen3-0.6B 链路（P6 联调）。
+  - 该协议不改变 native 主路径，也不改变对父层的 API 契约。
 - `loop.py` 通过 `callbacks`（`on_turn_start / on_llm / on_tool / on_compaction`）向 `runner` 报告事件，
   自身不写库、不写 Trace。
 

@@ -44,19 +44,20 @@ run_loop
 - 借鉴的是成熟项目的**机制**（见 `references.md` §2）：max_turns 终止、工具错误回模型自纠、
   isError 语义、deny 优先权限、超时 error-as-result、SQLite 记录、Docker 隔离等。
 
-### 3.1 native tool_calls 为主协议 + `react_text` 降级
+### 3.1 native tool_calls 为主协议 + `react_text` 可选降级
 
 - 主协议：OpenAI `tools` 定义 + 模型返回 `tool_calls` + `role="tool"` 回填。它是父契约（OpenAI 兼容）
   的原生形态，也是 L5 评测与主流模型的通用路径。
-- 实测发现（`findings.md` 2026-12-26）：**当前 L0 引擎的 API 只有 role/content，忽略 `tools` 字段，
-  无法返回 `tool_calls`**（也不保留 `tool` 消息的 `tool_call_id`）。
-- 因此设计两种可配置协议（`agent.tool_protocol`）：
-  - `native`（默认）：原生 tool_calls，验收用支持 tools 的 OpenAI 兼容 stub / 模型经 L1；
-  - `react_text`：system 提示要求模型输出 JSON（`{"tool": "server.tool", "arguments": {...}}`
-    或 `{"final_answer": "..."}`），由 `loop.py` 容错解析后走**同一套**权限/执行/记录/压缩逻辑。
-- 为什么值得做 `react_text`：真实 L0 + Qwen3-0.6B 是自下而上串联的核心验收（父契约冒烟第 3 步），
-  不能因为 L0 暂无 tool calling 就退化成本层只能对 stub 演示。`react_text` 只在 L2 内部、
-  由配置切换，不改变任何对父层的 API 契约；L0 后续补原生 tool calling 后可直接切回 `native`。
+- L0 联动（已闭环）：P0 时点实测 L0 API 只有 role/content、忽略 `tools`（见 `findings.md`）；
+  **L0 P7 已按「下层需要时补齐」在 API/模板层补齐原生工具调用**（`tools` / `tool_choice` / `tool_calls` /
+  `role="tool"`；`tool_choice` 的 `none` / function 过滤 / `auto` 生效，`required` 仅透传），
+  真实 Qwen3-0.6B 的非流式/流式工具调用、tool 结果回填与经 L1 网关透传均已实测通过
+  （`findings.md` 2026-12-26 更新节）。因此真实 L1+L0 链路直接走 `native`，P6 端到端验收用 native tool_calls。
+- `react_text`（配置可选，默认不启用）：若接入不支持 `tools` 的模型/后端，可切换到文本 JSON 协议：
+  system 提示要求模型输出 `{"tool": "server.tool", "arguments": {...}}` 或 `{"final_answer": "..."}`，
+  由 `loop.py` 容错解析（提取第一个 JSON 对象）后走**同一套**权限/执行/记录/压缩逻辑。
+- 取舍：`react_text` 只在 L2 内部、由配置切换，不改变任何对父层的 API 契约；
+  保留它是为了「换模型不改运行时」，不再作为真实 L0 链路的必需项。
 - 风险：0.6B 小模型遵循 JSON 指令的稳定性有限 → 解析失败作为可重试的提示消息并计入 max_turns，
   实测数据写 `findings.md`；不把不稳定行为隐藏成「成功」。
 
@@ -157,8 +158,9 @@ run_loop
   且拖长尾延迟。失败直接 `status="error"`，错误信息进 `runs.error` 与 Trace。
 - **工具层错误全部降级为模型可见消息**：只有这样才能满足「Agent 收到错误并继续」的验收；
   循环级致命错误只有 LLM 调用失败。
-- **L0 现状的应对**：`findings.md` 已记录 L0 不支持 `tools`；`react_text` 降级为真实链路兜底，
-  native 主路径用经 L1 的 OpenAI 兼容 stub / 工具调用模型验收；把 L0 补原生 tool calling 列为后续跨层项。
+- **L0 联动现状**：P0 实测时 L0 不支持 `tools`；L0 P7 已补齐原生工具调用并实测通过
+  （真实 Qwen3-0.6B 返回 `tool_calls`、回填 tool 结果后产出最终答案、经 L1 透传成功）。
+  L2 的 native 主路径直接用于真实 L1+L0 链路；若改用不支持 tools 的模型，再启用 `react_text` 降级。
 - **L1 未运行时的独立开发**：单测全部 stub；集成测试对 L1/L0 用 `skipif`；P6 再起 L1（接 L0）做真实冒烟。
 
 ## 10. 非目标（与 `BOUNDARY.md` 一致）

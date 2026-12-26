@@ -17,7 +17,7 @@ model = "qwen3-0.6b"
 max_turns = 8
 max_tool_calls = 16
 # 工具调用协议：native = OpenAI 原生 tool_calls（主路径）；
-# react_text = 文本 JSON 降级协议（用于当前 L0 等不支持 tools 的模型，见 findings 2026-12-26）
+# react_text = 文本 JSON 降级协议（用于不支持 tools 的模型/后端；L0 P7 已支持原生 tools，默认 native 即可）
 tool_protocol = "native"
 # 模型调用优先走流式（L1 流式透传，L2 聚合 tool_calls / usage）
 use_stream = true

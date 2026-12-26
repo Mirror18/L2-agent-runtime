@@ -11,8 +11,9 @@
   `tool_calls` / `usage`），不引入 `openai` SDK；模型一律走 L1 网关（`AICODING_GATEWAY_URL/KEY`）。
 - 工具接入：官方 `mcp` Python SDK（`>=2,<3`，当前 2.4.1）客户端，真实接入 **stdio** 与 **Streamable HTTP**
   两种 MCP Server；不自己实现 JSON-RPC；`MCPManager` 懒连接 + `list_tools` 缓存 + 关闭清理。
-- Agent loop：ReAct 风格；**native tool_calls 为主协议**，另提供 `react_text` 文本 JSON 降级协议
-  （配置切换）以适配当前 L0（实测不支持 `tools`）；`max_turns` + `max_tool_calls` 限制。
+- Agent loop：ReAct 风格；**native tool_calls 为主协议**（L0 P7 已补齐原生 `tools` / `tool_calls`，
+  真实 L1+L0 链路可直达）；另保留 `react_text` 文本 JSON 降级协议（配置切换，用于不支持 `tools` 的模型/后端）；
+  `max_turns` + `max_tool_calls` 限制。
 - 工具权限：会话级 / 配置级 `allow` / `deny`，规则 `*` / `server.*` / `server.tool`，**deny 优先**；
   被拒绝的调用返回 `[tool denied]` tool 消息给模型，Agent 继续（不中断）。
 - 上下文管理：保守启发式 token 估算，> 窗口 80% 触发压缩；保留 system + 最近 `keep_recent_turns`
@@ -95,10 +96,10 @@ L2-agent-runtime/
 | P0 | 子 git + 环境勘察 + 成熟项目调研 + 架构/规范/计划/文档骨架 | `git init -b main`；`.gitignore` / `requirements.txt` / `pytest.ini` / `pyproject.toml`；写 `README.md`、`ARCHITECTURE.md`、`CONVENTIONS.md`、`task_plan.md`、`findings.md`、`progress.md`、`docs/README.md`、`docs/design.md`、`docs/references.md`、`docs/config.example.toml` | ✅ 子仓库提交完成；父仓库 clean；文档索引与架构约束齐备 |
 | P1 | 依赖 + 配置 + SQLite 存储 + Trace 工具 + `agent check` | `.venv` 装 `requirements.txt` + `pip install -e .`；`config.py`（pydantic 校验、env 覆盖、示例配置可加载）；`store/sqlite.py`（建表 + CRUD + 查询）；`trace.py`（JSONL 事件构造/追加/写锁）；`cli.py` + `__main__.py`（`agent check`） | ✅ `agent check --config docs/config.example.toml` 通过；配置校验/Store CRUD/Trace 单测全绿；`.venv/bin/agent` 可执行 |
 | P2 | OpenAI 兼容 LLM 客户端 + MCP 客户端（双 transport） | `llm.py`（httpx、非流式 + SSE 聚合 content/tool_calls/usage、`X-Trace-Id`、`LLMError`）；`mcp/tools.py`（命名/schema/结果归一化/截断）；`mcp/client.py` + `manager.py`（`mcp.Client`、stdio + Streamable HTTP、连接超时、单 server 失败降级）；`examples/mcp/calc_server.py`；stub LLM | ✅ stub LLM 流式/非流式 tool_calls 与 usage 聚合测试全绿；真实 stdio（`calc_server.py` 子进程）+ 真实本地 Streamable HTTP server 的 `list_tools` / `call_tool` 全绿；连接失败 / 超时 / `isError` 处理覆盖 |
-| P3 | 工具权限 + 上下文压缩 + Agent loop + runner + CLI `run` | `policy.py`；`context.py`（估算/阈值/摘要+降级/配对不变量）；`loop.py`（native；预留 `react_text` 分支）；`runner.py`（串行锁、事件→Trace/SQLite、RunResult）；`cli.py run`；`docs/agent-loop.md` | ✅ mock LLM + ≥2 工具端到端 run 成功；deny 工具被拒且 Agent 收到错误后继续并完成；max_turns 生效；>80% 触发压缩不崩溃且消息配对合法；`agent run "<task>"` 一条命令跑通（stub 网关） |
+| P3 | 工具权限 + 上下文压缩 + Agent loop + runner + CLI `run` | `policy.py`；`context.py`（估算/阈值/摘要+降级/配对不变量）；`loop.py`（native 主协议 + `react_text` 可选分支）；`runner.py`（串行锁、事件→Trace/SQLite、RunResult）；`cli.py run`；`docs/agent-loop.md` | ✅ mock LLM + ≥2 工具端到端 run 成功；deny 工具被拒且 Agent 收到错误后继续并完成；max_turns 生效；>80% 触发压缩不崩溃且消息配对合法；`agent run "<task>"` 一条命令跑通（stub 网关） |
 | P4 | Docker 沙箱 + 沙箱/server 文档 | `mcp/sandbox.py`（argv 构造、mounts 校验、cleanup、docker_available）；`MCPManager` 接入沙箱 server（`docker run -i --rm`）；超时杀容器/失效重连；`agent check` 检测 docker；`docs/tool-protocol.md`、`docs/sandbox-threat-model.md` | ✅ 真实 Docker 沙箱：`calc` 工具发现 + 调用通过；容器内无外网（`OSError`）；`--memory`/超时超限被终止；结束后无残留容器；`agent check` 在 docker 不可用时报错 |
 | P5 | HTTP API + 运行记录查询 + Trace 三类事件 + CLI `serve`/`runs` | `api/app.py`（`create_app`、lifespan、`/healthz`）；`api/runs.py`（POST/GET/GET 列表、404/422）；`runner.py` 完成 Trace 三类事件（`agent_run` 根 + `llm`/`tool` 子 + `X-Trace-Id`）；`cli.py serve` / `runs list` / `runs show` | ✅ TestClient 覆盖 `/healthz`、`POST /v1/runs`、`GET /v1/runs/{id}`（404）、`GET /v1/runs`；运行记录轮次/工具/token/耗时可查；Trace JSONL 字段齐全、共享 `trace_id`、`parent_id` 指向 `agent_run`；L1 收到 `X-Trace-Id` |
-| P6 | 全量测试 + 真实 L1/L0 链路联调 + 文档收口 | `docs/project_report.md`；对照 BOUNDARY 验收表逐条取证；起 L1（后端接运行中的 L0）跑真实 `agent run`（含 `react_text` 降级实测）；必要时修 bug；全量 pytest；分阶段 git commit | ✅ 全部测试通过；BOUNDARY 验收表逐条有证据（测试名或实测命令）；真实 L1+L0 链路结果记入 `findings.md`；`git status` clean |
+| P6 | 全量测试 + 真实 L1/L0 链路联调 + 文档收口 | `docs/project_report.md`；对照 BOUNDARY 验收表逐条取证；起/复用 L1（后端接运行中的 L0）跑真实 `agent run`（native `tool_calls` 端到端，`calc` 的 add/multiply 两个工具）；`react_text` 作为可选降级路径单测覆盖；必要时修 bug；全量 pytest；分阶段 git commit | ✅ 全部测试通过；BOUNDARY 验收表逐条有证据（测试名或实测命令）；真实 L1+L0 链路结果记入 `findings.md`；`git status` clean |
 
 ## BOUNDARY 验收对照（计划 → 证据在对应阶段补齐）
 
@@ -114,9 +115,12 @@ L2-agent-runtime/
 
 ## 风险与对策
 
-1. **L0 不支持原生 tool calling（实测）**：`tools` 被忽略、无 `tool_calls`。
-   对策：native 主路径用支持 tools 的 OpenAI 兼容 stub / 模型经 L1 验收；真实 L0 链路用 `react_text`
-   降级协议（P6 实测）；L0 后续补 tool calling 作为跨层后续项记录在 `findings.md`/`project_report.md`。
+1. **L0 原生工具调用已补齐（原风险已缓解）**：P0 时点实测 L0 忽略 `tools`、无 `tool_calls`；
+   L0 P7 已按「下层需要时补齐」在 API/模板层补齐（`api/tool_calls.py` + `api/app.py`，56 项测试全绿），
+   真实 Qwen3-0.6B 非流式/流式 `tool_calls`、tool 结果回填与经 L1 透传均实测通过
+   （见 `findings.md` 2026-12-26 更新节、`../L0-inference-engine/findings.md` §9）。
+   对策：P6 直接用 native 主路径跑真实 L1+L0 端到端；`react_text` 保留为不支持 `tools` 的模型/后端的后备；
+   L2 不依赖 `tool_choice="required"` 的解码期强制（L0 仅透传）。
 2. **MCP SDK v2 API 较新（PyPI 2.4.1）**：以 P2 安装后的实际包为准；所有 SDK 调用封在 `mcp/client.py`，
    API 变化只改一处；`requirements.txt` 锁 `>=2,<3`；P1/P2 先写最小冒烟确认 `Client` / `StdioServerParameters` /
    `ListToolsResult` / `CallToolResult` 形状。
@@ -124,8 +128,9 @@ L2-agent-runtime/
    镜像不可用时 `agent check` 明确报错；无 docker 环境的测试 `skipif`；容器清理失败兜底 `docker rm -f`。
 4. **stdio MCP 单 session 并发**：MVP 用 `asyncio.Lock` 串行 run（HTTP 请求排队）；并发扩展点 = 每 run 独立 session；
    在 `docs/design.md`/`ARCHITECTURE.md` 明确记录。
-5. **0.6B 小模型不稳定**：native 测试用确定性 stub；真实模型用 `react_text` + 有限 `max_turns`；
-   解析失败给提示消息并可重试；实测数据（成功率/轮次）如实记入 `findings.md`，不隐藏失败。
+5. **0.6B 小模型不稳定**：native 测试用确定性 stub；真实 Qwen3-0.6B 已实测能正确返回 `add` 工具调用（非流式/流式），
+   但仍保留有限 `max_turns` 与错误反馈；若换用不支持 tools 的模型可切 `react_text`（解析失败给提示并可重试）；
+   实测数据（成功率/轮次）如实记入 `findings.md`，不隐藏失败。
 6. **上下文估算误差**：保守启发式（偏低估风险）；压缩后有硬上限 + 最后截断兜底；真实 token 以 L1/L0 `usage` 为准。
 7. **摘要调用失败/超时/空响应**：自动降级规则摘要；压缩永不抛异常；压缩次数进 Trace attrs / 运行记录。
 8. **L1 未运行**：开发期单测全 stub；L1/L0 集成测试 `skipif`；P6 按 L1 `docs/config.example.toml` 起网关

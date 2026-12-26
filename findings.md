@@ -23,6 +23,9 @@
 
 ## 2026-12-26 · L0 OpenAI 兼容 API 工具调用能力实测
 
+> **更新（同日，L0 P7）**：L0 已按「下层需要时补齐」补齐 OpenAI 原生工具调用，本节限制已解除；
+> 最新实测见文末「2026-12-26 · L0 P7 补齐原生工具调用后的实测」。
+
 - 读 `L0-inference-engine/api/app.py`：
   - `ChatMessage` 只有 `role: str` 与 `content: Any`，`model_config = ConfigDict(extra="ignore")`；
   - `ChatCompletionRequest` 无 `tools` / `tool_choice` 字段（`extra="ignore"`）；
@@ -63,3 +66,24 @@ GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/refere
 |---|---|---|
 | 本地镜像 | `docker images --format '{{.Repository}}:{{.Tag}}'` | 本地已有 `alpine:latest`、`postgres:*`、`redis:7-alpine` 等；**无** python 镜像（拉取后已有 `python:3.12-slim`） |
 | 无网络容器 | `docker run --rm --network none python:3.12-slim python -c "print('ok')"`；`docker run --rm --network none python:3.12-slim python -c "import socket; socket.create_connection(('1.1.1.1', 80), timeout=2)"` | 前者输出 `ok`；后者抛出 `OSError`（`net-blocked: OSError`）→ `--network none` 确实阻断外连（P4 沙箱验证基线） |
+
+## 2026-12-26 · L0 P7 补齐原生工具调用后的实测（更新上节）
+
+- L0 已按「下层需要时补齐」在 API/模板层实现原生工具调用（`api/tool_calls.py` + `api/app.py`）：
+  `tools` / `tool_choice`（`none` 不渲染工具；function 对象按名称过滤；`auto` / `required` 渲染全部，
+  `required` 不做解码期强制）、assistant `tool_calls` 与 `role="tool"` 模板渲染、响应 `tool_calls`
+  （流式 `delta.tool_calls`）且 `finish_reason="tool_calls"`；L0 测试 56 项全绿。
+  L0 文档已同步：`L0-inference-engine/{BOUNDARY,ARCHITECTURE,task_plan,findings,progress,docs/design}.md` 与
+  父仓库 `docs/integration.md`。
+- 真实 Qwen3-0.6B（L0 新进程 `:8000`）实测：
+  - 非流式带 `tools`（`add`）：HTTP 200，`finish_reason="tool_calls"`，`tool_calls=[{"name":"add",
+    "arguments":"{\"a\": 12, \"b\": 7}"}]`，usage `prompt 187 / completion 26`；
+  - 回填 `role="tool"` 结果 `"19"` 后：`finish_reason="stop"`，`content="The result of adding 12 and 7 is 19."`，
+    usage `228 / 16 / 244`；
+  - SSE 流式带 `tools`：收到 `delta.tool_calls`（index 0，add，`{"a": 12, "b": 7}`）与 `finish_reason="tool_calls"`，
+    usage chunk `187 / 26`；
+  - 经 L1 网关（`:8100`，`l0-local` 后端）非流式/流式均透传成功（L1 Trace `backend="l0-local"`，`trace_id=tr_l1_tools_*`）。
+- 对 L2 的影响：真实 L1+L0 链路可直接走 **native `tool_calls`** 做端到端验收（BOUNDARY 端到端验收）；
+  `react_text` 降级保留为「不支持 `tools` 的模型/后端」的可选后备，不再是真实 L0 链路的必需项。
+- 环境更新：L0 已用新代码重启（`python cli.py serve --host 127.0.0.1 --port 8000 --model models/Qwen3-0.6B`）；
+  L1 网关（`:8100`）运行中（默认 L0 后端 `l0-local`）；工具测试用的临时 L1 Key 已吊销。
