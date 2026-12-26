@@ -1,9 +1,11 @@
 # L2 Agent 运行时 · 执行计划
 
 > 目标见 `BOUNDARY.md`；层间契约见父仓库 `docs/integration.md`。
-> 状态：**P0–P1 完成，P2–P6 待执行**。P0 已完成子 git、环境勘察、成熟项目调研
+> 状态：**P0–P2 完成，P3–P6 待执行**。P0 已完成子 git、环境勘察、成熟项目调研
 > （`docs/references.md`，14 个项目）、架构/规范/计划/文档骨架；P1 已完成依赖安装、
-> 配置校验、SQLite 存储、Trace 工具与 `agent check` CLI。
+> 配置校验、SQLite 存储、Trace 工具与 `agent check` CLI；P2 已完成 OpenAI 兼容 LLM
+> 客户端（非流式与 SSE 流式聚合）、MCP 客户端（stdio 与 Streamable HTTP 双 transport）、
+> 工具模型与结果归一化、MCPManager 多 Server 聚合生命周期管理与示例 Server。
 
 ## 架构选型（P0 定稿）
 

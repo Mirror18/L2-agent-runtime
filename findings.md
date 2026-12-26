@@ -99,3 +99,15 @@ GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/refere
 | `agent check`（带 Key） | `AICODING_GATEWAY_KEY=dummy .venv/bin/agent check --config docs/config.example.toml` | 退出码 0，`gateway_key_set=true`，无警告 |
 | 模块入口 | `.venv/bin/python -m agent_runtime check --config docs/config.example.toml` | 退出码 0，与 console script 一致 |
 | Trace 写入 | 单测 `tests/test_trace.py` | JSONL 字段与父契约一致（`ts/trace_id/span_id/parent_id/layer/kind/name/model/input_tokens/output_tokens/cost_usd/latency_ms/status/error/attrs`），`layer="L2"`、`cost_usd=0.0`；写锁并发写入 40 条无交错；写失败只告警返回 False |
+
+## 2026-12-26 · P2 LLM 客户端与 MCP 双 Transport 实测
+
+| 项 | 命令 | 实测结果 |
+|---|---|---|
+| OpenAI 兼容客户端 | `tests/test_llm.py`（6 项） | 非流式与 SSE 流式聚合全部通过；测试覆盖普通文本、多 tool_calls 分块聚合、usage 提取、`X-Trace-Id` 与 `Authorization` 头传递、HTTP 4xx/5xx 与超时异常转 `LLMError` |
+| MCP stdio 客户端 | `tests/test_mcp_stdio.py`（3 项） | 真实官方 `mcp` SDK 启动 `examples/mcp/calc_server.py` 子进程；成功发现 `add/multiply/echo`；调用 `add` (12+7=19)、`multiply` (12*7=84)、`echo` 正确返回；非法参数/未知工具正确触发 `isError`；无效命令抛出 `MCPClientError` |
+| MCP Streamable HTTP | `tests/test_mcp_http.py`（3 项） | 真实 `MCPServer.streamable_http_app()` 绑定随机端口；`MCPServerConnection` 经 HTTP 连接成功列出工具并调用 `multiply(9,8)=72`；服务不可达时正常抛出 `MCPClientError` |
+| MCP 工具模型与归一化 | `tests/test_mcp_tools.py`（6 项） | OpenAI 函数名安全编码与反查；超过 64 字符自动附带哈希防冲突；MCP Tool schema 映射；结果归一化正确提取 TextContent、图片/资源占位符、structuredContent，`isError` 自动添加 `[tool error]` 前缀；超过阈值进行首尾保留截断 |
+| MCP 多 Server 管理器 | `tests/test_mcp_manager.py`（3 项） | `MCPManager` 聚合 stdio 与 http 两种 server；单 server 连接失败时优雅降级并记录 `unavailable_servers`，不阻塞其余正常 server；未知工具或未就绪调用返回 `[tool error]` 且 `is_error=True` |
+| 全量单测 | `.venv/bin/python -m pytest -q` | 67 passed，耗时 1.38s，零失败零报错 |
+
