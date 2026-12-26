@@ -1,0 +1,65 @@
+# L2 Agent 运行时 · 实测事实与发现
+
+> 只记实测事实与数字（带日期、命令、结果），不写推测。配置/环境变化就地更新。
+
+## 2026-12-26 · P0 环境勘察
+
+| 项 | 命令 | 实测结果 |
+|---|---|---|
+| Python | `python3 --version`；`python3 -m pip --version` | Python 3.12.16（pyenv shim），pip 25.0.1 |
+| 系统 site-packages | `python3 -c "importlib.util.find_spec(...)"` | docker / mcp / fastapi / httpx 均**未安装**；sqlite3 3.46.1 可用（标准库） |
+| 可用 CLI | `which uv node npm curl sqlite3` | uv `~/.local/bin/uv`、Node v24.22.2 / npm、curl 可用；`sqlite3` CLI 未安装（不阻塞） |
+| Docker | `docker --version`；`docker info --format '{{.ServerVersion}}'` | Docker 29.1.3，daemon 可用（ServerVersion 29.1.3，Storage Driver overlayfs，Cgroup v2） |
+| 沙箱 smoke | `docker run --rm --network none alpine:latest echo sandbox-ok` | 输出 `sandbox-ok`（`--network none` 可用） |
+| 沙箱镜像 | `docker pull python:3.12-slim`；`docker pull swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/library/python:3.12-slim` | 两者均成功（Docker Hub 与华为云 SWR 镜像可达）；此前本地无 python 镜像；本地另有 `alpine:latest` |
+| L0 引擎 | `curl -sS -m 2 http://127.0.0.1:8000/healthz`；`curl http://127.0.0.1:8000/v1/models` | 运行中：200；模型 `qwen3-0.6b`（`owned_by: l0`） |
+| L1 网关 | `curl -sS -m 2 http://127.0.0.1:8100/healthz` | 未运行（connection refused） |
+| 环境变量 | `env \| grep -E 'AICODING\|OPENAI\|ANTHROPIC'` | 未设置任何 `AICODING_*` 或云端 API Key |
+| 父仓库状态 | `git -C /home/mirror/projects/dev/aicoding status --short` | clean；父 `.gitignore` 忽略 `/L[0-5]-*/*`，仅放行 `BOUNDARY.md` |
+| 子 git | `git init -b main`（本目录） | 独立子仓库已初始化，分支 `main` |
+| 外网 | `curl -sS -m 12 -o /dev/null -w "%{http_code}" <url>` | raw.githubusercontent 200、github.com 200、codeload.github.com 200、pypi.org 200、dl-cdn.alpinelinux.org 200；`api.github.com` 匿名 403（限流）；`registry-1.docker.io/v2/` 401（正常认证挑战，`docker pull` 成功） |
+| PyPI 版本 | `curl https://pypi.org/pypi/<pkg>/json` | `mcp` 最新 2.4.1（`requires-python >=3.11`）；`docker` 7.2.0；`openai` 3.76.1（本项目不引入） |
+| 磁盘 | `df -h .` | 853G 可用 |
+
+## 2026-12-26 · L0 OpenAI 兼容 API 工具调用能力实测
+
+- 读 `L0-inference-engine/api/app.py`：
+  - `ChatMessage` 只有 `role: str` 与 `content: Any`，`model_config = ConfigDict(extra="ignore")`；
+  - `ChatCompletionRequest` 无 `tools` / `tool_choice` 字段（`extra="ignore"`）；
+  - `normalize_messages()` 只输出 `{"role", "content"}`，`apply_chat_template()` 只接收 role/content 消息。
+- 实测：`curl -sS -m 60 http://127.0.0.1:8000/v1/chat/completions -d '{"model":"qwen3-0.6b","messages":[{"role":"user","content":"What is 2+3? Use a tool if available."}],"tools":[{"type":"function","function":{"name":"add","description":"add two integers","parameters":{"type":"object","properties":{"a":{"type":"integer"},"b":{"type":"integer"}},"required":["a","b"]}}}],"max_tokens":64,"temperature":0}'`
+  → HTTP 200，`message` 只有 `content`（空串）与 `reasoning_content`，`finish_reason="length"`，**无 `tool_calls`**；请求里的 `tools` 被忽略。
+- 结论（事实）：当前 L0 无法产生原生 OpenAI `tool_calls`，也不保留 `tool` 角色消息的 `tool_call_id`。
+  L2 的 native tool-call 验收需使用支持 `tools` 的 OpenAI 兼容 stub / 模型（经 L1）；
+  与真实 L0 的端到端任务需要 L2 的文本 ReAct 降级协议（`tool_protocol="react_text"`，见 `docs/design.md`），
+  或在后续迭代由 L0 侧补原生 tool calling。
+
+## 2026-12-26 · 成熟 Agent Runtime 项目调研（借鉴设计依据）
+
+调研方式：`curl` 读取 GitHub raw README；`git clone --depth 1` 浅克隆 6 个仓库读源码/规范
+（`modelcontextprotocol/python-sdk`、`openai/openai-agents-python`、`huggingface/smolagents`、
+`SWE-agent/SWE-agent`、`modelcontextprotocol/modelcontextprotocol`、`anthropics/claude-agent-sdk-python`）。
+GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/references.md`。
+
+| 项目 | 读取到的具体机制 |
+|---|---|
+| MCP Python SDK（main 分支源码 / PyPI 2.4.1） | `Client(url)` 走 `streamable_http_client`，`Client(StdioServerParameters(...))` 走 `stdio_client`；统一 `Client` 暴露 `list_tools()`、`call_tool(name, arguments, read_timeout_seconds=...)`；`StdioServerParameters` 字段 `command / args / env / cwd / encoding`；`CallToolResult` 有 `content / structuredContent / isError`；`mcp.client.session.ClientSession` 与 `Client` 并存 |
+| MCP 规范（2025-11-25 / 2026-07-28 schema + docs） | 标准 transport：stdio（客户端启动子进程，JSON-RPC 按行，stderr 可写日志）与 Streamable HTTP（单端点 POST/GET，可选 SSE，服务端**必须**校验 Origin 防 DNS rebinding）；工具错误分协议级 JSON-RPC error 与执行级 `isError: true`；工具执行错误 **Clients SHOULD 提供**给模型以自纠；SHOULD 有 human-in-the-loop 可拒绝工具调用；`ToolAnnotations` 必须视为不可信；SEP-1024：客户端安装本地 server 前须显式同意并展示完整命令/参数 |
+| OpenAI Agents SDK（`src/agents/run.py`、`tool.py`、`mcp/server.py`、`memory/sqlite_session.py`） | agent loop：Tool calls 执行后默认把结果发回模型；达到 `max_turns` 默认抛 `MaxTurnsExceeded`（可 `max_turns=None` 关闭）；`default_tool_error_function` 返回固定文案不泄漏异常；函数工具超时默认 `timeout_behavior="error_as_result"`（把超时文本给模型）；`SQLiteSession` 用 `sessions` + `messages` 两表存对话历史；MCP server 类覆盖 stdio / Streamable HTTP / SSE，支持 `cache_tools_list`、`tool_filter`、`client_session_timeout_seconds` |
+| Claude Agent SDK（`README.md`、`src/claude_agent_sdk/types.py`） | `allowed_tools` 是自动批准的 allowlist（**不**移除工具），未列工具落到 `permission_mode` / `can_use_tool`；`disallowed_tools` 才真正阻止工具；`PreToolUse` hook 可返回 `permissionDecision: "deny"` + `permissionDecisionReason`；权限评估顺序见文档 |
+| smolagents（README、`src/smolagents/agents.py`、`remote_executors.py`） | `CodeAgent` 以 Python 代码为动作，`ToolCallingAgent` 走 JSON tool calling；`max_steps` 默认 20，`final_answer_checks` 校验最终答案，达到上限 `state="max_steps_error"`；README 明确警告 `LocalPythonExecutor` **不是安全边界**，须用 Docker/E2B/Modal/Blaxel；`DockerExecutor` 用 `docker.from_env()` 起 Jupyter Kernel Gateway 容器并透传 `container_run_kwargs` |
+| SWE-agent（README、`docs/background/aci.md`、`sweagent/tools/tools.py`） | ACI（Agent-Computer Interface）设计：编辑前跑 linter 拦语法错误；文件查看器每次 100 行；空输出显式告知"命令成功但无输出"；工具配置 `execution_timeout=30`、`total_execution_timeout=1800`、`max_consecutive_execution_timeouts=3`；默认在 Docker 容器内跑环境 |
+| OpenHands | README 区分无沙箱（agent 对宿主文件有完全权限）与 Docker 沙箱两种模式，并建议使用 Docker 沙箱；架构文档：前端 / Agent Server / 沙箱分离，前端不负责执行动作与沙箱隔离 |
+| mcp-agent | 完整 MCP 支持（OAuth / Sampling / Elicitation / Roots）；基于 Temporal 的 durable execution；多种 workflow pattern（orchestrator / map-reduce / evaluator-optimizer / router）；MCPApp / Agent 生命周期管理 |
+| LangGraph | 低层有状态编排：durable execution 断点恢复、human-in-the-loop interrupt、短期/长期记忆 |
+| Pydantic AI | 强类型 `Agent` + `RunContext` 工具；Harness 提供 context management / compaction、tool output limits、guardrails、Temporal durable execution；沙箱抽象支持本地 / Docker / Modal / E2B / Daytona 等 |
+| docker/mcp-gateway | 每个 MCP server 跑在隔离 Docker 容器中；npx/uvx server 给最小宿主权限；secrets 不走环境变量；网关统一聚合多 server 的 tools/resources/prompts 发现 |
+| E2B | 云端隔离沙箱运行 AI 生成代码（`Sandbox.create` + SDK） |
+| Google ADK | tool confirmation flow（HITL 显式确认）、MCP tools、workflow runtime、A2A |
+
+## 2026-12-26 · 沙箱镜像与命令实测
+
+| 项 | 命令 | 实测结果 |
+|---|---|---|
+| 本地镜像 | `docker images --format '{{.Repository}}:{{.Tag}}'` | 本地已有 `alpine:latest`、`postgres:*`、`redis:7-alpine` 等；**无** python 镜像（拉取后已有 `python:3.12-slim`） |
+| 无网络容器 | `docker run --rm --network none python:3.12-slim python -c "print('ok')"`；`docker run --rm --network none python:3.12-slim python -c "import socket; socket.create_connection(('1.1.1.1', 80), timeout=2)"` | 前者输出 `ok`；后者抛出 `OSError`（`net-blocked: OSError`）→ `--network none` 确实阻断外连（P4 沙箱验证基线） |

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aicoding-agent-runtime"
+version = "0.1.0"
+description = "L2 Agent Runtime: ReAct loop + MCP tools + Docker sandbox"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.34.0",
+    "httpx>=0.28.0",
+    "pydantic>=2.10.0",
+    "mcp>=2.0.0,<3.0.0",
+]
+
+[project.scripts]
+agent = "agent_runtime.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["agent_runtime*"]

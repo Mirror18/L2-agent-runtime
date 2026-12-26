@@ -1,0 +1,96 @@
+# L2 Agent 运行时配置示例
+# 使用：复制为 agent.toml（gitignored）或通过 AICODING_AGENT_CONFIG / --config 指定路径。
+# 字段语义见 ARCHITECTURE.md §3.8；环境变量优先级：命令行 > 环境变量 > TOML > 默认。
+
+[server]
+host = "127.0.0.1"
+port = 8200
+# 运行记录（SQLite）
+db_path = "data/agent.db"
+# Trace JSONL 目录（可用环境变量 AICODING_TRACE_DIR 覆盖）
+trace_dir = "./traces"
+
+[agent]
+# 默认模型（经 L1 网关的 OpenAI 兼容模型名）
+model = "qwen3-0.6b"
+# 最大轮数 / 最大工具调用数（0 表示不限）
+max_turns = 8
+max_tool_calls = 16
+# 工具调用协议：native = OpenAI 原生 tool_calls（主路径）；
+# react_text = 文本 JSON 降级协议（用于当前 L0 等不支持 tools 的模型，见 findings 2026-12-26）
+tool_protocol = "native"
+# 模型调用优先走流式（L1 流式透传，L2 聚合 tool_calls / usage）
+use_stream = true
+# 单次工具调用超时（秒）；连接/初始化/工具发现总超时（秒）；单次模型调用超时（秒）
+tool_timeout_s = 30.0
+connect_timeout_s = 15.0
+llm_timeout_s = 120.0
+# 上下文窗口（tokens）与压缩触发阈值比例
+context_window_tokens = 12288
+compact_threshold_ratio = 0.8
+# 压缩时保留最近 N 个用户轮组；单条工具结果最大字符数；是否尝试用模型生成摘要（失败降级规则截断）
+keep_recent_turns = 2
+tool_output_max_chars = 4000
+summarize = true
+
+[gateway]
+# 模型一律走 L1 网关（OpenAI 兼容）；可用 AICODING_GATEWAY_URL 覆盖
+base_url = "http://127.0.0.1:8100/v1"
+# Key 所在的环境变量名（不写密钥本身）；可用 AICODING_GATEWAY_KEY 提供
+api_key_env = "AICODING_GATEWAY_KEY"
+
+[policy]
+# 默认工具权限：* 表示所有工具；支持 server.*、server.tool；deny 优先于 allow
+# 请求体 tools_allow / tools_deny 显式传入时替换对应默认值
+default_allow = ["*"]
+default_deny = []
+
+[sandbox]
+# 仅对 sandbox = true 的 stdio MCP Server 生效
+image = "python:3.12-slim"
+memory = "256m"
+cpus = 0.5
+pids_limit = 64
+network = false
+read_only = true
+user = "65534:65534"
+startup_timeout_s = 60.0
+
+# ---------------------------------------------------------------------------
+# MCP Server 列表（示例：stdio 直接运行 / stdio 沙箱运行 / Streamable HTTP）
+# ---------------------------------------------------------------------------
+
+[[mcp_servers]]
+name = "calc"
+transport = "stdio"
+enabled = true
+# 示例 server 用标准库实现最小 MCP JSON-RPC（无需额外依赖）
+command = "python"
+args = ["examples/mcp/calc_server.py"]
+env = {}
+cwd = "."
+sandbox = false
+
+[[mcp_servers]]
+name = "calc-sandboxed"
+transport = "stdio"
+enabled = false
+command = "python"
+args = ["/opt/mcp/calc_server.py"]
+# sandbox = true 时用 Docker 运行：docker run -i --rm --network none --memory 256m ...
+sandbox = true
+# 只读挂载：host_path:container_path:ro（相对路径按本配置文件所在目录解析为绝对路径）
+mounts = ["examples/mcp/calc_server.py:/opt/mcp/calc_server.py:ro"]
+# 可选：覆盖 [sandbox] 默认值
+# memory = "128m"
+# cpus = 0.25
+# pids_limit = 32
+# network = false
+
+[[mcp_servers]]
+name = "remote-tools"
+transport = "http"
+enabled = false
+url = "http://127.0.0.1:9100/mcp"
+headers = {}
+timeout_s = 15.0
