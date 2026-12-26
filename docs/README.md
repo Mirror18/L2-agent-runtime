@@ -12,7 +12,7 @@
 | `design.md` | 原理与取舍：native tool_calls 与 react_text 降级、权限 deny 优先、上下文压缩追加 system、Docker CLI 包装 stdio、SQLite 三表、Trace 双 llm 事件、单进程串行 | P0 初稿 |
 | `references.md` | 成熟项目调研对照：MCP SDK / MCP 规范、OpenAI Agents SDK、Claude Agent SDK、smolagents、SWE-agent、OpenHands、mcp-agent、LangGraph、Pydantic AI、docker/mcp-gateway、E2B、ADK；采纳项与不采纳项 | P0 |
 | `config.example.toml` | 示例配置：server / agent / gateway / policy / sandbox + stdio（含沙箱）与 HTTP MCP server | P0 |
-| `agent-loop.md` | 交付物：ReAct 循环状态机、消息协议、终止与错误处理、上下文压缩、native 与 react_text 协议设计 | P3 |
+| `agent-loop.md` | 交付物：ReAct 循环状态机、消息协议、终止与错误处理、上下文压缩、权限判定、RunService 编排与观测、CLI `agent run`、P3 验收对照 | P3 |
 | `tool-protocol.md` | 交付物：MCP 工具接入（stdio / Streamable HTTP）、工具命名与 schema 转换、结果归一化、错误分类、权限与超时 | P4 |
 | `sandbox-threat-model.md` | 交付物：Docker 沙箱威胁模型（资产、攻击面、控制措施、残留风险、非目标） | P4 |
 | `project_report.md` | 项目审查与架构综合报告（原理、实现、问题攻坚、实测结果、BOUNDARY 验收证据） | P6 |

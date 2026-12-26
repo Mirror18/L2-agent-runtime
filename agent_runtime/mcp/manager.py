@@ -87,6 +87,14 @@ class MCPManager:
         """根据模型输出的工具名称反查内部工具绑定。"""
         return self.registry.resolve(model_name)
 
+    def resolve(self, model_name: str) -> ToolBinding | None:
+        """`resolve_tool` 的别名（供 loop 的工具提供者接口使用）。"""
+        return self.registry.resolve(model_name)
+
+    def resolve_canonical(self, server: str, tool: str) -> ToolBinding | None:
+        """根据 (server, tool) 反查工具绑定（供 react_text 可读全限定名解析）。"""
+        return self.registry.resolve_canonical(server, tool)
+
     async def call_tool(
         self,
         server: str,

@@ -111,3 +111,15 @@ GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/refere
 | MCP 多 Server 管理器 | `tests/test_mcp_manager.py`（3 项） | `MCPManager` 聚合 stdio 与 http 两种 server；单 server 连接失败时优雅降级并记录 `unavailable_servers`，不阻塞其余正常 server；未知工具或未就绪调用返回 `[tool error]` 且 `is_error=True` |
 | 全量单测 | `.venv/bin/python -m pytest -q` | 67 passed，耗时 1.38s，零失败零报错 |
 
+
+## 2026-12-26 · P3 权限 / 上下文压缩 / Agent loop / runner / CLI run 实测
+
+| 项 | 命令 | 实测结果 |
+|---|---|---|
+| 权限策略 | `tests/test_policy.py`（13 项） | 规则 `*` / `server.*` / `server.tool` 生效；deny 优先于 allow；请求级 `tools_allow`/`tools_deny` 显式传入（含 `[]`）替换配置默认；`request_allow=[]` 等价追加 `deny=["*"]`（不允许任何工具）；非法规则（空串、无点、`server.`、`server.a.b`、非法 server 名）构造时抛 `ValueError` |
+| 上下文压缩 | `tests/test_context.py`（12 项） | 估算口径：每条消息 6 token + ASCII/4 + 非 ASCII/1.5 + tool_calls JSON；阈值 `> context_window_tokens × ratio` 触发；规则摘要（每条 200 字符、总量 ≤2000）追加到原 system（`[上下文压缩摘要]`）；LLM 摘要失败/空响应降级规则摘要；硬上限时整组丢弃旧轮组 + tool 结果截 500 字符 + 最后按 `assistant/tool → system → user` 优先级对半截断；压缩后 `validate_message_pairing` 为空；输入消息经 deepcopy 不被就地修改 |
+| Agent loop（native 主协议） | `tests/test_loop.py`（14 项） | 单轮多个 tool_calls 串行执行并全部回填；`max_turns` / `max_tool_calls` 生效（status=`max_turns`）；`isError`、工具异常、未知工具、坏参数 JSON 都转成 `[tool error]` tool 消息且循环继续；`[tool denied]` 后 Agent 继续并完成；LLM 失败（`LLMError`）为 run 级 `status="error"`；压缩触发时每轮请求 `validate_message_pairing` 为空且只有 1 条 system |
+| Agent loop（react_text 降级） | `tests/test_loop.py` | JSON 对象 `{"tool","arguments"}` → 执行 → `{"final_answer"}` 结束；解析失败追加 user 提示并计入轮数；native 下不传 `tools`；deny 规则同样生效 |
+| RunService 编排 | `tests/test_runner.py`（11 项） | 真实 stdio MCP（`calc_server.py` 子进程）+ StubLLM：2 个工具（add/multiply）端到端完成，SQLite `runs` 行 `turns=2 tool_calls_count=2 input=74 output=21`、`turns` 2 行、`tool_calls` 2 行（`result_text` 19/84）；Trace 1 `agent_run` + 2 `llm` + 2 `tool`，同一 `trace_id`、`parent_id` 指向根 span、`layer="L2"`、`cost_usd=0.0`；deny 时工具真正未调用且 `denied=1 / is_error=1 / status="error"`；`max_turns` 时 `agent_run.status="error"`、`attrs.status="max_turns"`；LLM 失败写 `runs.error` 与 Trace error；坏 server 降级记 `unavailable_servers`；并发两个 run 由 `asyncio.Lock` 串行执行；请求 `trace_id` 透传 |
+| CLI `agent run` | `tests/test_e2e_cli.py`（2 项）+ `tests/test_cli.py`（9 项含 check） | 真实 HTTP stub 网关（本地 `ThreadingHTTPServer` 随机端口，非流式）+ 真实 stdio MCP：`agent run "用计算器算出 12*7 然后总结"` 退出码 0，stdout 最终答案、stderr 工具摘要与 run 摘要；网关收到 2 次请求，`Authorization: Bearer <key>` 与 `X-Trace-Id` 与 Trace 中 `trace_id` 一致；`--deny calc.multiply` 时 stderr `tool calc.multiply (denied...)`、模型收到 `[tool denied]` 且 run 仍 `ok`；退出码映射 `ok=0 / error=1 / max_turns=2` |
+| 全量单测 | `.venv/bin/python -m pytest -q` | 122 passed，耗时 2.94s，零失败零报错 |
