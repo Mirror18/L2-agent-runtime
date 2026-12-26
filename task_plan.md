@@ -1,7 +1,7 @@
 # L2 Agent 运行时 · 执行计划
 
 > 目标见 `BOUNDARY.md`；层间契约见父仓库 `docs/integration.md`。
-> 状态：**P0–P5 完成，P6 待执行**。P0 已完成子 git、环境勘察、成熟项目调研
+> 状态：**P0–P6 全部完成**。P0 已完成子 git、环境勘察、成熟项目调研
 > （`docs/references.md`，14 个项目）、架构/规范/计划/文档骨架；P1 已完成依赖安装、
 > 配置校验、SQLite 存储、Trace 工具与 `agent check` CLI；P2 已完成 OpenAI 兼容 LLM
 > 客户端（非流式与 SSE 流式聚合）、MCP 客户端（stdio 与 Streamable HTTP 双 transport）、
@@ -13,7 +13,9 @@
 > `terminate()`、`MCPManager` 超时杀容器/失效重连、`agent check` docker/mounts/遗留容器检查）、
 > 沙箱探针示例 server（`examples/mcp/sandbox_probe_server.py`）、`docs/tool-protocol.md`、
 > `docs/sandbox-threat-model.md`；P5 已完成 HTTP API（`api/app.py`、`api/runs.py`）、
-> 运行记录查询与 404/422 契约、Trace 三类事件树与 X-Trace-Id 传递、CLI `agent serve` 与 `agent runs list/show`。
+> 运行记录查询与 404/422 契约、Trace 三类事件树与 X-Trace-Id 传递、CLI `agent serve` 与 `agent runs list/show`；
+> P6 已完成全量测试（163 项全绿）、真实 L1+L0 链路端到端联调（原生 tool_calls、多工具调用、deny 拦截与自纠、
+> 跨层 Trace 共享 trace_id、流式 usage 聚合）、`react_text` 降级路径端到端覆盖、`docs/project_report.md` 项目审查与验收报告。
 
 ## 架构选型（P0 定稿）
 

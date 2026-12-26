@@ -24,8 +24,13 @@ CALC_SERVER = str(REPO_ROOT / "examples" / "mcp" / "calc_server.py")
 class _StubGateway:
     """最小 OpenAI 兼容网关：第 1 次返回 tool_calls，第 2 次返回最终答案。"""
 
-    def __init__(self, tool_name: str) -> None:
+    def __init__(
+        self,
+        tool_name: str = "calc__multiply",
+        responses: list[dict[str, object]] | None = None,
+    ) -> None:
         self.tool_name = tool_name
+        self.custom_responses = responses
         self.requests: list[dict[str, object]] = []
         self.headers: list[dict[str, str]] = []
         self._lock = threading.Lock()
@@ -42,7 +47,9 @@ class _StubGateway:
                     gateway.requests.append(body)
                     gateway.headers.append(dict(self.headers))
                     index = len(gateway.requests)
-                if index == 1:
+                if gateway.custom_responses is not None:
+                    payload = gateway.custom_responses[min(index - 1, len(gateway.custom_responses) - 1)]
+                elif index == 1:
                     payload = {
                         "id": "chatcmpl-1",
                         "model": body.get("model", "qwen3-0.6b"),
@@ -231,3 +238,88 @@ def test_agent_run_cli_deny_flow_end_to_end(
         assert detail.tool_calls[0].is_error is True
     finally:
         store.close()
+
+
+def test_agent_run_cli_react_text_protocol_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """CLI `agent run` 在 react_text 降级协议下端到端完成。"""
+    gateway = _StubGateway(
+        responses=[
+            {
+                "id": "chatcmpl-rt-1",
+                "model": "qwen3-0.6b",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": '{"tool": "calc.multiply", "arguments": {"a": 9, "b": 8}}',
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 50, "completion_tokens": 20, "total_tokens": 70},
+            },
+            {
+                "id": "chatcmpl-rt-2",
+                "model": "qwen3-0.6b",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": '{"final_answer": "9*8 的计算结果是 72。"}',
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 70, "completion_tokens": 15, "total_tokens": 85},
+            },
+        ]
+    )
+    gateway.start()
+    try:
+        db_path = tmp_path / "agent.db"
+        trace_dir = tmp_path / "traces"
+        cfg = tmp_path / "agent.toml"
+        cfg.write_text(
+            f'[server]\ndb_path = "{db_path}"\ntrace_dir = "{trace_dir}"\n'
+            "[agent]\nuse_stream = false\ntool_protocol = \"react_text\"\n"
+            "[gateway]\n"
+            f'base_url = "{gateway.base_url}"\n'
+            'api_key_env = "AICODING_GATEWAY_KEY"\n'
+            "[[mcp_servers]]\n"
+            'name = "calc"\ntransport = "stdio"\n'
+            f'command = "{__import__("sys").executable}"\n'
+            f'args = ["{CALC_SERVER}"]\n',
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("AICODING_GATEWAY_KEY", "fake-key")
+
+        rc = cli.main(["run", "算 9*8", "--config", str(cfg)])
+        captured = capsys.readouterr()
+
+        assert rc == 0
+        assert "9*8 的计算结果是 72。" in captured.out
+        assert "tool calc.multiply" in captured.err
+
+        store = Store(db_path)
+        try:
+            records, total = store.list_runs()
+            assert total == 1
+            assert records[0].status == "ok"
+            assert records[0].turns == 2
+            assert records[0].tool_calls_count == 1
+        finally:
+            store.close()
+
+        writer = TraceWriter(trace_dir)
+        events = [json.loads(line) for line in writer.path.read_text(encoding="utf-8").splitlines()]
+        root = next(e for e in events if e["kind"] == "agent_run")
+        assert root["attrs"]["protocol"] == "react_text"
+    finally:
+        gateway.stop()
+

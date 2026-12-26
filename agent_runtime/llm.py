@@ -168,6 +168,8 @@ class LLMClient:
             "messages": messages,
             "stream": stream,
         }
+        if stream:
+            payload["stream_options"] = {"include_usage": True}
         if tools:
             payload["tools"] = tools
             if tool_choice is not None:

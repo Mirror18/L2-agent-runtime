@@ -6,4 +6,4 @@
 - [x] P3 工具权限 + 上下文压缩 + Agent loop + runner + CLI `agent run`
 - [x] P4 Docker 沙箱（无网络 / 内存 / CPU / 超时）+ `docs/tool-protocol.md`、`docs/sandbox-threat-model.md`
 - [x] P5 HTTP API（:8200）+ 运行记录查询 + Trace 三类事件 + CLI `serve` / `runs`
-- [ ] P6 全量测试 + 真实 L1/L0 链路联调 + 文档收口 + BOUNDARY 验收对照
+- [x] P6 全量测试 + 真实 L1/L0 链路联调 + 文档收口 + BOUNDARY 验收对照

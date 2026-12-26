@@ -155,3 +155,17 @@ GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/refere
 | CLI `serve` 命令 | `tests/test_cli.py::test_serve_invokes_uvicorn` | `agent serve --host 0.0.0.0 --port 8205` 成功读取配置并委托 `uvicorn.run` |
 | CLI `runs` 命令 | `tests/test_cli.py::test_runs_list_*`、`test_runs_show_*` | `agent runs list` 表格输出（RUN_ID/STATUS/TURNS/TOKENS/LATENCY/CREATED_AT/TASK）；`agent runs show <id>` 文本结构化展示（轮次明细 + 工具调用明细）；`--json` 输出对齐 GET 详情的完整 JSON；未知 ID 提示错误并退出码 1；空数据库自动初始化 schema |
 | 全量单测 | `.venv/bin/python -m pytest -q` | 162 passed，耗时 17.2s，零失败零报错 |
+
+## 2026-12-27 · P6 全量测试 / 真实 L1+L0 链路联调 / 文档收口实测
+
+| 项 | 命令 | 实测结果 |
+|---|---|---|
+| L1+L0 真实网关 Key 准备 | `cd ../L1-model-gateway && .venv/bin/python -m gateway keys create --tenant l2 --name l2-e2e --config docs/config.example.toml` | 签发 Key `sk-aic-8b989e836cd9c6fdd459c3378a1e2dae`（tenant: l2，rpm: 60，quota: 1000000），状态 active |
+| 真实多工具调用端到端（Native 主协议） | `AICODING_GATEWAY_KEY="sk-aic-8b989e836cd9c6fdd459c3378a1e2dae" .venv/bin/agent run --config docs/config.example.toml "请调用计算器工具完成两项计算：第一项计算 12+7，第二项计算 12*7，然后汇报两项的结果。"` | 退出码 0；第 1 轮模型同时发起 `calc.add` (2.75ms，结果 19) 与 `calc.multiply` (0.57ms，结果 84)；第 2 轮输出 `第一项计算结果：19，第二项计算结果：84。`；`run_9f0671734d944870` status=ok，turns=2，tokens=1258/384，总耗时 14.89s；Trace `tr_d7c03162b57b4125` |
+| 真实权限拦截与自纠（Deny 策略） | `AICODING_GATEWAY_KEY="sk-aic-8b989e836cd9c6fdd459c3378a1e2dae" .venv/bin/agent run --config docs/config.example.toml --deny "calc.multiply" "请计算 12*7"` | 退出码 0；第 1 轮发起 `calc.multiply` 被拦截（denied，0.02ms，未实际调用工具），回填 `[tool denied]` 错误消息；模型接收自纠，输出合理解释 `工具调用失败原因：工具 'calc.multiply' 被拒绝...`；run 状态 ok；SQLite 记录 `tool_calls.denied=1, is_error=1` |
+| 跨层分布式 Trace 统一追踪验证 | 查询 L2 `traces/trace.jsonl` 与 L1 `../L1-model-gateway/traces/trace.jsonl` 中的 `tr_d7c03162b57b4125` | L2 与 L1 共享相同 `trace_id`；L2 包含 1 个 `agent_run` 根事件（parent=null）+ 2 个 `llm` 事件 + 2 个 `tool` 事件（parent 均指向根）；L1 记录 2 次由 L2 发起的 `llm` 事件（tenant=l2，backend=l0-local，stream=true）；分布式调用链完全对齐 |
+| 流式 Usage 聚合增强 | 在 SSE 流式请求中补充标准 OpenAI `stream_options: {"include_usage": true}` | L0/L1 能够在流末尾发送 usage chunk，L2 客户端准确捕获 prompt/completion tokens，CLI 摘要与 SQLite 记录完整统计 token 用量 |
+| `react_text` 协议端到端覆盖 | `tests/test_e2e_cli.py::test_agent_run_cli_react_text_protocol_end_to_end` | 模拟仅支持文本 JSON 的模型：第 1 轮返回 `{"tool": "calc.multiply", "arguments": ...}`，第 2 轮返回 `{"final_answer": "..."}`；CLI `agent run` 端到端完成，SQLite 记录与 Trace 中 `protocol="react_text"` 正常记录 |
+| BOUNDARY 验收报告交付物 | `docs/project_report.md` | 全景报告撰写完成，涵盖 6 大验收项逐条取证、真实链路实测数据、Session Task 攻坚细节、Docker 沙箱安全边界取证 |
+| 全量单测验证 | `.venv/bin/python -m pytest -q` | 163 passed，耗时 17.59s（含 27 项宿主真实 Docker 测试），100% 通过，零失败零报错 |
+
