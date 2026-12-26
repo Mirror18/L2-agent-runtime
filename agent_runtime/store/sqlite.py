@@ -327,7 +327,7 @@ class Store:
         ).fetchone()
         total = int(total_row["n"]) if total_row is not None else 0
         rows = self._conn.execute(
-            f"SELECT * FROM runs {where} ORDER BY created_at DESC, run_id DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM runs {where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
             (*params, limit, offset),
         ).fetchall()
         return [_row_to_run(row) for row in rows], total

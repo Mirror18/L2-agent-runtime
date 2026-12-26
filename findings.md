@@ -141,3 +141,17 @@ GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/refere
 | `agent check` | `tests/test_cli.py` + `test_sandbox.py` | docker 可用：`docker_ok=true`、`leftover_sandbox_containers=[]`；docker 不可用（`_docker_available` 打桩 False）：退出码 1、`status="error"`、errors 含 docker 不可用；遗留容器：warning `发现遗留的沙箱容器 [...]`；mounts 宿主路径不存在：`status="error"`、errors 含 `mounts 校验失败` |
 | 并发多 server 缺陷与修复 | 多 server（probe + calc-sb）同 run 时 | 官方 `mcp` SDK 2.4.1 的 stdio transport 基于 anyio task group；多个连接在调用方同一 task 内交错进入/退出会触发 `RuntimeError: Attempted to exit a cancel scope in a different task than it was entered in` / `Attempted to exit a cancel scope that isn't the current task's current cancel scope`。修复：`MCPServerConnection` 改为**每个连接一个独立 session task**（`_session_main` 负责 `Client.__aenter__`、所有 `list_tools`/`call_tool` 与 `Client.__aexit__`，调用方经命令队列 + Future 交互）；多 server 并发/超时/重连/关闭全部通过且无 anyio 错误日志 |
 | 全量单测 | `.venv/bin/python -m pytest -q` | 149 passed，耗时 16.4s（其中 `tests/test_sandbox.py` 27 项含真实 Docker，约 14s）；`docker ps -a --filter name=aicoding-l2-` 无残留 |
+
+## 2026-12-26 · P5 HTTP API / 运行记录查询 / Trace 三类事件 / CLI serve 与 runs 实测
+
+| 项 | 命令 | 实测结果 |
+|---|---|---|
+| HTTP API 应用工厂与健康检查 | `tests/test_api.py::test_healthz` | `create_app` + lifespan 正常管理 RunService 生命周期；`GET /healthz` 返回 200 `{"status":"ok"}` |
+| 执行任务与详情查询 | `test_create_run_and_get_detail_success` | `POST /v1/runs`（StubLLM + calc.add）返回 200，字段齐全（`run_id`、`trace_id`、`status="ok"`、`final_answer`、`turns=2`、`usage`、`tool_calls`）；`GET /v1/runs/{id}` 返回 200，详情包含 run 完整字段、按轮次排序的 `turns_detail` 与 `tool_calls` |
+| 参数校验与异常收敛 | `test_create_run_validation_errors`、`test_create_run_agent_error_returns_200` | task 为空串或纯空白时 FastAPI 返回 422；max_turns < 1 返回 422；非 JSON 体返回 422；底层运行抛 `LLMError` 时遵循层间契约返回 200 + `status="error"`、`error` 详情、`final_answer=null` |
+| 运行记录查询与 404 契约 | `test_get_run_not_found`、`test_list_runs_pagination_and_status` | 未知 `run_id` 返回 404 与标准错误体 `{"error": {"message": "...", "type": "not_found", "code": "run_not_found"}}`；`GET /v1/runs` 分页（limit/offset）与 status 过滤正常，按 `created_at DESC, rowid DESC` 稳定排序；非法分页参数返回 422 |
+| Trace 三类事件与调用树契约 | `test_trace_events_shared_trace_id_and_parent_pointer` | `trace.jsonl` 中 `agent_run`、`llm`、`tool` 事件字段齐全；`layer="L2"`，`cost_usd=0.0`；所有事件严格共享相同 `trace_id`；`agent_run` 为根（`parent_id=null`），`llm` 与 `tool` 的 `parent_id` 均精确指向 `agent_run` 的 `span_id`；传入自定义 `trace_id` 时沿用 |
+| 网关 X-Trace-Id 传递 | `tests/test_llm.py` | 非流式与 SSE 流式请求均在请求头中携带 `X-Trace-Id: <trace_id>`，保证 L1 网关与 L2 事件汇聚至同一 Trace |
+| CLI `serve` 命令 | `tests/test_cli.py::test_serve_invokes_uvicorn` | `agent serve --host 0.0.0.0 --port 8205` 成功读取配置并委托 `uvicorn.run` |
+| CLI `runs` 命令 | `tests/test_cli.py::test_runs_list_*`、`test_runs_show_*` | `agent runs list` 表格输出（RUN_ID/STATUS/TURNS/TOKENS/LATENCY/CREATED_AT/TASK）；`agent runs show <id>` 文本结构化展示（轮次明细 + 工具调用明细）；`--json` 输出对齐 GET 详情的完整 JSON；未知 ID 提示错误并退出码 1；空数据库自动初始化 schema |
+| 全量单测 | `.venv/bin/python -m pytest -q` | 162 passed，耗时 17.2s，零失败零报错 |

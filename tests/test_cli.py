@@ -170,3 +170,115 @@ def test_run_missing_config_returns_1(tmp_path: Path, capsys: pytest.CaptureFixt
     rc = main(["run", "任务", "--config", str(tmp_path / "nope.toml")])
     assert rc == 1
     assert "配置错误" in capsys.readouterr().err
+
+
+def test_serve_invokes_uvicorn(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """CLI `agent serve` 调用 uvicorn.run 启动服务。"""
+    import uvicorn
+
+    recorded: dict[str, Any] = {}
+
+    def mock_run(app: Any, **kwargs: Any) -> None:
+        recorded["app"] = app
+        recorded.update(kwargs)
+
+    monkeypatch.setattr(uvicorn, "run", mock_run)
+    rc = main(["serve", "--config", str(config_file), "--host", "0.0.0.0", "--port", "8205"])
+    assert rc == 0
+    assert recorded.get("host") == "0.0.0.0"
+    assert recorded.get("port") == 8205
+    assert recorded.get("app") is not None
+    assert "8205" in capsys.readouterr().err
+
+
+def test_runs_list_empty(
+    config_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """空数据库下 `agent runs list` 提示未找到记录。"""
+    rc = main(["runs", "list", "--config", str(config_file)])
+    assert rc == 0
+    assert "未找到运行记录" in capsys.readouterr().err
+
+
+def test_runs_list_and_show_detail(
+    config_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`agent runs list` 与 `agent runs show` 文本与 --json 格式。"""
+    from agent_runtime.config import AppConfig
+    from agent_runtime.store.sqlite import Store
+
+    cfg = AppConfig.load(config_file)
+    store = Store(cfg.server.db_path)
+    store.init_schema()
+    run_id = "run_cli_test_12345"
+    store.create_run(run_id, "tr_cli_test", "测试 CLI 运行记录", model="qwen3-0.6b")
+    store.record_turn(
+        run_id,
+        turn_index=1,
+        assistant_content="思考中",
+        tool_call_count=1,
+        finish_reason="tool_calls",
+        input_tokens=20,
+        output_tokens=10,
+        latency_ms=150.0,
+    )
+    store.record_tool_call(
+        run_id,
+        turn_index=1,
+        call_id="call_001",
+        server="calc",
+        tool="add",
+        arguments_json='{"a": 1, "b": 2}',
+        result_text="3",
+        latency_ms=12.0,
+    )
+    store.finish_run(
+        run_id,
+        status="ok",
+        final_answer="结果为 3",
+        turns=1,
+        tool_calls_count=1,
+        input_tokens=20,
+        output_tokens=10,
+        latency_ms=200.0,
+    )
+    store.close()
+
+    # 1. runs list
+    rc_list = main(["runs", "list", "--config", str(config_file)])
+    assert rc_list == 0
+    out_list = capsys.readouterr().out
+    assert "RUN_ID" in out_list
+    assert run_id in out_list
+    assert "ok" in out_list
+
+    # 2. runs show (文本格式)
+    rc_show = main(["runs", "show", run_id, "--config", str(config_file)])
+    assert rc_show == 0
+    out_show = capsys.readouterr().out
+    assert f"Run ID:      {run_id}" in out_show
+    assert "Final Answer:\n结果为 3" in out_show
+    assert "calc.add" in out_show
+    assert "call_001" in out_show
+
+    # 3. runs show (--json 格式)
+    rc_show_json = main(["runs", "show", run_id, "--config", str(config_file), "--json"])
+    assert rc_show_json == 0
+    out_json = capsys.readouterr().out
+    data = json.loads(out_json)
+    assert data["run_id"] == run_id
+    assert data["final_answer"] == "结果为 3"
+    assert len(data["turns_detail"]) == 1
+    assert len(data["tool_calls"]) == 1
+    assert data["tool_calls"][0]["arguments"] == {"a": 1, "b": 2}
+
+
+def test_runs_show_not_found(
+    config_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`agent runs show` 查询不存在记录报错退出非 0。"""
+    rc = main(["runs", "show", "run_not_exist_abc", "--config", str(config_file)])
+    assert rc == 1
+    assert "不存在" in capsys.readouterr().err

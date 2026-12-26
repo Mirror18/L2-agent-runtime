@@ -42,6 +42,29 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--json", action="store_true", help="输出完整结果的 JSON")
     run.add_argument("--no-stream", action="store_true", help="禁用流式（覆盖 agent.use_stream）")
     run.set_defaults(func=_cmd_run)
+
+    serve = sub.add_parser("serve", help="启动 HTTP API 服务（uvicorn）")
+    serve.add_argument("--config", default=None, help="配置文件路径（TOML）")
+    serve.add_argument("--host", default=None, help="监听地址（默认读取 server.host，即 127.0.0.1）")
+    serve.add_argument("--port", type=int, default=None, help="监听端口（默认读取 server.port，即 8200）")
+    serve.set_defaults(func=_cmd_serve)
+
+    runs = sub.add_parser("runs", help="运行记录查询（list / show）")
+    runs_sub = runs.add_subparsers(dest="runs_command", required=True)
+
+    runs_list = runs_sub.add_parser("list", help="列出运行记录")
+    runs_list.add_argument("--config", default=None, help="配置文件路径（TOML）")
+    runs_list.add_argument("--limit", type=int, default=50, help="返回条目上限（默认 50）")
+    runs_list.add_argument("--offset", type=int, default=0, help="分页偏移（默认 0）")
+    runs_list.add_argument("--status", default=None, help="按状态过滤（ok/error/max_turns）")
+    runs_list.set_defaults(func=_cmd_runs_list)
+
+    runs_show = runs_sub.add_parser("show", help="查看运行详情")
+    runs_show.add_argument("run_id", help="运行 ID（如 run_xxx）")
+    runs_show.add_argument("--config", default=None, help="配置文件路径（TOML）")
+    runs_show.add_argument("--json", action="store_true", help="输出完整详情 JSON")
+    runs_show.set_defaults(func=_cmd_runs_show)
+
     return parser
 
 
@@ -216,6 +239,139 @@ def _cmd_run(args: argparse.Namespace) -> int:
         elif result.status == "error":
             print(f"错误: {result.error or 'run 失败'}", file=sys.stderr)
     return _exit_code_for_status(result.status)
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    """启动 HTTP API 服务（基于 uvicorn）。"""
+    import uvicorn
+
+    from agent_runtime.api.app import create_app
+
+    try:
+        config = AppConfig.load(args.config)
+    except ConfigError as exc:
+        print(f"配置错误: {exc}", file=sys.stderr)
+        return 1
+
+    host = args.host or config.server.host
+    port = args.port or config.server.port
+
+    print(f"启动 L2 Agent 运行时 HTTP API: http://{host}:{port}", file=sys.stderr)
+    app = create_app(config=config)
+    uvicorn.run(app, host=host, port=port, log_level="info")
+    return 0
+
+
+def _cmd_runs_list(args: argparse.Namespace) -> int:
+    """列出运行记录。"""
+    try:
+        config = AppConfig.load(args.config)
+    except ConfigError as exc:
+        print(f"配置错误: {exc}", file=sys.stderr)
+        return 1
+
+    store = Store(config.server.db_path)
+    try:
+        store.init_schema()
+        records, total = store.list_runs(
+            limit=args.limit, offset=args.offset, status=args.status
+        )
+    finally:
+        store.close()
+
+    if not records:
+        print("未找到运行记录", file=sys.stderr)
+        return 0
+
+    header = f"{'RUN_ID':<20} {'STATUS':<10} {'TURNS':<6} {'TOKENS (IN/OUT)':<18} {'LATENCY':<10} {'CREATED_AT':<22} {'TASK'}"
+    print(header)
+    print("-" * len(header))
+    for r in records:
+        tokens_str = f"{r.input_tokens}/{r.output_tokens}"
+        lat_str = f"{r.latency_ms:.0f}ms"
+        task_snippet = r.task.replace("\n", " ")
+        if len(task_snippet) > 35:
+            task_snippet = task_snippet[:32] + "..."
+        print(
+            f"{r.run_id:<20} {r.status:<10} {r.turns:<6} {tokens_str:<18} {lat_str:<10} {r.created_at:<22} {task_snippet}"
+        )
+    print(f"\n共 {total} 条记录（显示 {len(records)} 条）")
+    return 0
+
+
+def _cmd_runs_show(args: argparse.Namespace) -> int:
+    """查看运行详情。"""
+    from agent_runtime.api.runs import serialize_run_detail
+
+    try:
+        config = AppConfig.load(args.config)
+    except ConfigError as exc:
+        print(f"配置错误: {exc}", file=sys.stderr)
+        return 1
+
+    store = Store(config.server.db_path)
+    try:
+        store.init_schema()
+        detail = store.get_run_detail(args.run_id)
+    finally:
+        store.close()
+
+    if detail is None:
+        print(f"错误: 运行记录 '{args.run_id}' 不存在", file=sys.stderr)
+        return 1
+
+    detail_dict = serialize_run_detail(detail)
+    if args.json:
+        print(json.dumps(detail_dict, ensure_ascii=False, indent=2))
+        return 0
+
+    run = detail.run
+    print(f"Run ID:      {run.run_id}")
+    print(f"Trace ID:    {run.trace_id}")
+    print(f"Status:      {run.status}")
+    print(f"Model:       {run.model or '(unknown)'}")
+    print(f"Latency:     {run.latency_ms:.1f}ms")
+    print(f"Created At:  {run.created_at}")
+    print(f"Finished At: {run.finished_at or '-'}")
+    print(f"Task:        {run.task}")
+    if run.final_answer:
+        print(f"\nFinal Answer:\n{run.final_answer}")
+    if run.error:
+        print(f"\nError:\n{run.error}")
+
+    print(
+        f"\nTokens: input={run.input_tokens}, output={run.output_tokens}, "
+        f"total={run.input_tokens + run.output_tokens}"
+    )
+    print(f"Turns:  {run.turns}")
+    print(f"Tools:  {run.tool_calls_count} calls")
+
+    if detail.turns:
+        print("\n--- 轮次明细 (Turns) ---")
+        for t in detail.turns:
+            content_preview = (t.assistant_content or "").replace("\n", " ")
+            if len(content_preview) > 50:
+                content_preview = content_preview[:47] + "..."
+            print(
+                f"  [Turn {t.turn_index}] finish={t.finish_reason} "
+                f"tools={t.tool_call_count} tokens={t.input_tokens}/{t.output_tokens} "
+                f"latency={t.latency_ms:.1f}ms content={content_preview!r}"
+            )
+
+    if detail.tool_calls:
+        print("\n--- 工具调用明细 (Tool Calls) ---")
+        for tc in detail.tool_calls:
+            flag = "denied" if tc.denied else ("error" if tc.is_error else "ok")
+            res_preview = (tc.result_text or "").replace("\n", " ")
+            if len(res_preview) > 60:
+                res_preview = res_preview[:57] + "..."
+            print(
+                f"  [Turn {tc.turn_index}] {tc.server}.{tc.tool} ({flag}, {tc.latency_ms:.1f}ms)\n"
+                f"    call_id: {tc.call_id}\n"
+                f"    args:    {tc.arguments_json}\n"
+                f"    result:  {res_preview}"
+            )
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

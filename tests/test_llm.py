@@ -139,7 +139,10 @@ async def test_stream_chat_completion_aggregate() -> None:
         lines.append("data: [DONE]\n\n")
         return "".join(lines)
 
+    captured_headers: dict[str, str] = {}
+
     def handler(request: httpx.Request) -> httpx.Response:
+        captured_headers.update(request.headers)
         return httpx.Response(
             200,
             headers={"Content-Type": "text/event-stream"},
@@ -153,6 +156,7 @@ async def test_stream_chat_completion_aggregate() -> None:
             messages=[{"role": "user", "content": "12*7"}],
             model="qwen3-0.6b",
             stream=True,
+            trace_id="tr_stream_98765",
         )
 
     assert resp.content == "结果是 84。"
@@ -160,6 +164,7 @@ async def test_stream_chat_completion_aggregate() -> None:
     assert resp.usage.prompt_tokens == 10
     assert resp.usage.completion_tokens == 6
     assert resp.usage.total_tokens == 16
+    assert captured_headers.get("x-trace-id") == "tr_stream_98765"
 
 
 @pytest.mark.asyncio
