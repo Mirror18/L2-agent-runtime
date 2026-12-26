@@ -1,8 +1,9 @@
 # L2 Agent 运行时 · 执行计划
 
 > 目标见 `BOUNDARY.md`；层间契约见父仓库 `docs/integration.md`。
-> 状态：**P0 完成，P1–P6 待执行**。P0 已完成子 git、环境勘察、成熟项目调研
-> （`docs/references.md`，14 个项目）、架构/规范/计划/文档骨架。
+> 状态：**P0–P1 完成，P2–P6 待执行**。P0 已完成子 git、环境勘察、成熟项目调研
+> （`docs/references.md`，14 个项目）、架构/规范/计划/文档骨架；P1 已完成依赖安装、
+> 配置校验、SQLite 存储、Trace 工具与 `agent check` CLI。
 
 ## 架构选型（P0 定稿）
 
@@ -94,7 +95,7 @@ L2-agent-runtime/
 | 阶段 | 内容 | 执行要点 | 验收 |
 |---|---|---|---|
 | P0 | 子 git + 环境勘察 + 成熟项目调研 + 架构/规范/计划/文档骨架 | `git init -b main`；`.gitignore` / `requirements.txt` / `pytest.ini` / `pyproject.toml`；写 `README.md`、`ARCHITECTURE.md`、`CONVENTIONS.md`、`task_plan.md`、`findings.md`、`progress.md`、`docs/README.md`、`docs/design.md`、`docs/references.md`、`docs/config.example.toml` | ✅ 子仓库提交完成；父仓库 clean；文档索引与架构约束齐备 |
-| P1 | 依赖 + 配置 + SQLite 存储 + Trace 工具 + `agent check` | `.venv` 装 `requirements.txt` + `pip install -e .`；`config.py`（pydantic 校验、env 覆盖、示例配置可加载）；`store/sqlite.py`（建表 + CRUD + 查询）；`trace.py`（JSONL 事件构造/追加/写锁）；`cli.py` + `__main__.py`（`agent check`） | ✅ `agent check --config docs/config.example.toml` 通过；配置校验/Store CRUD/Trace 单测全绿；`.venv/bin/agent` 可执行 |
+| P1 | 依赖 + 配置 + SQLite 存储 + Trace 工具 + `agent check` | `.venv` 装 `requirements.txt` + `pip install -e .`；`config.py`（pydantic 校验、env 覆盖、示例配置可加载）；`store/sqlite.py`（建表 + CRUD + 查询）；`trace.py`（JSONL 事件构造/追加/写锁）；`cli.py` + `__main__.py`（`agent check`） | ✅ `agent check --config docs/config.example.toml` 通过；配置校验/Store CRUD/Trace 单测全绿（46 passed）；`.venv/bin/agent` 可执行 |
 | P2 | OpenAI 兼容 LLM 客户端 + MCP 客户端（双 transport） | `llm.py`（httpx、非流式 + SSE 聚合 content/tool_calls/usage、`X-Trace-Id`、`LLMError`）；`mcp/tools.py`（命名/schema/结果归一化/截断）；`mcp/client.py` + `manager.py`（`mcp.Client`、stdio + Streamable HTTP、连接超时、单 server 失败降级）；`examples/mcp/calc_server.py`；stub LLM | ✅ stub LLM 流式/非流式 tool_calls 与 usage 聚合测试全绿；真实 stdio（`calc_server.py` 子进程）+ 真实本地 Streamable HTTP server 的 `list_tools` / `call_tool` 全绿；连接失败 / 超时 / `isError` 处理覆盖 |
 | P3 | 工具权限 + 上下文压缩 + Agent loop + runner + CLI `run` | `policy.py`；`context.py`（估算/阈值/摘要+降级/配对不变量）；`loop.py`（native 主协议 + `react_text` 可选分支）；`runner.py`（串行锁、事件→Trace/SQLite、RunResult）；`cli.py run`；`docs/agent-loop.md` | ✅ mock LLM + ≥2 工具端到端 run 成功；deny 工具被拒且 Agent 收到错误后继续并完成；max_turns 生效；>80% 触发压缩不崩溃且消息配对合法；`agent run "<task>"` 一条命令跑通（stub 网关） |
 | P4 | Docker 沙箱 + 沙箱/server 文档 | `mcp/sandbox.py`（argv 构造、mounts 校验、cleanup、docker_available）；`MCPManager` 接入沙箱 server（`docker run -i --rm`）；超时杀容器/失效重连；`agent check` 检测 docker；`docs/tool-protocol.md`、`docs/sandbox-threat-model.md` | ✅ 真实 Docker 沙箱：`calc` 工具发现 + 调用通过；容器内无外网（`OSError`）；`--memory`/超时超限被终止；结束后无残留容器；`agent check` 在 docker 不可用时报错 |

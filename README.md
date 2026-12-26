@@ -42,5 +42,5 @@ cp docs/config.example.toml agent.toml
 
 ## 当前状态
 
-P0 完成（子 git、环境勘察、成熟项目调研、架构 / 规范 / 计划 / 文档骨架）；
-P1–P6 待实现，见 [`progress.md`](progress.md)。
+P0–P1 完成（子 git、环境勘察、成熟项目调研、架构 / 规范 / 计划 / 文档骨架；依赖安装、配置校验、
+SQLite 存储、Trace 工具、`agent check`）；P2–P6 待实现，见 [`progress.md`](progress.md)。

@@ -87,3 +87,15 @@ GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/refere
   `react_text` 降级保留为「不支持 `tools` 的模型/后端」的可选后备，不再是真实 L0 链路的必需项。
 - 环境更新：L0 已用新代码重启（`python cli.py serve --host 127.0.0.1 --port 8000 --model models/Qwen3-0.6B`）；
   L1 网关（`:8100`）运行中（默认 L0 后端 `l0-local`）；工具测试用的临时 L1 Key 已吊销。
+
+## 2026-12-26 · P1 依赖 / 配置 / 存储 / Trace / CLI check 实测
+
+| 项 | 命令 | 实测结果 |
+|---|---|---|
+| 虚拟环境与依赖 | `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/pip install -e .` | 安装成功：fastapi 0.168.5、uvicorn 0.58.0、httpx 0.29.0、pydantic 2.14.4、mcp 2.4.1、pytest 9.2.0、pytest-asyncio 1.5.0（Python 3.12.16） |
+| 可编辑安装注意 | 包目录尚未创建时先跑 `pip install -e .` | editable finder 的 `MAPPING` 为空，`.venv/bin/agent` 报 `ModuleNotFoundError: No module named 'agent_runtime'`；创建 `agent_runtime/` 后重跑 `pip install -e .`，`MAPPING` 包含 `agent_runtime`，console script 可执行 |
+| 全量单测 | `.venv/bin/python -m pytest -q` | 46 passed（`test_config.py` / `test_store.py` / `test_trace.py` / `test_cli.py`），耗时 0.12s |
+| `agent check`（示例配置） | `.venv/bin/agent check --config docs/config.example.toml` | 退出码 0，stdout 输出 JSON 摘要（`status="ok"`、`port=8200`、3 个 MCP server 配置、`docker_ok=null`）；未设置 `AICODING_GATEWAY_KEY` 时打印警告 `gateway_key_set=false`；初始化 `data/agent.db`（SQLite WAL） |
+| `agent check`（带 Key） | `AICODING_GATEWAY_KEY=dummy .venv/bin/agent check --config docs/config.example.toml` | 退出码 0，`gateway_key_set=true`，无警告 |
+| 模块入口 | `.venv/bin/python -m agent_runtime check --config docs/config.example.toml` | 退出码 0，与 console script 一致 |
+| Trace 写入 | 单测 `tests/test_trace.py` | JSONL 字段与父契约一致（`ts/trace_id/span_id/parent_id/layer/kind/name/model/input_tokens/output_tokens/cost_usd/latency_ms/status/error/attrs`），`layer="L2"`、`cost_usd=0.0`；写锁并发写入 40 条无交错；写失败只告警返回 False |
