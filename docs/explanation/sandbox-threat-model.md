@@ -1,7 +1,7 @@
 # L2 Docker 沙箱威胁模型（P4 交付物）
 
 > 讲**防什么、怎么防、防不住什么**：资产、信任边界、攻击面、控制措施、残留风险、非目标。
-> 实现细节见 `tool-protocol.md` §8 与 `../ARCHITECTURE.md` §3.6；参数取舍见 `design.md` §7。
+> 实现细节见 `../reference/tool-protocol.md` §8 与 `../../ARCHITECTURE.md` §3.6；参数取舍见 `design.md` §7。
 
 ## 1. 资产（要保护什么）
 

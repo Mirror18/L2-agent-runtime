@@ -34,7 +34,7 @@
   → HTTP 200，`message` 只有 `content`（空串）与 `reasoning_content`，`finish_reason="length"`，**无 `tool_calls`**；请求里的 `tools` 被忽略。
 - 结论（事实）：当前 L0 无法产生原生 OpenAI `tool_calls`，也不保留 `tool` 角色消息的 `tool_call_id`。
   L2 的 native tool-call 验收需使用支持 `tools` 的 OpenAI 兼容 stub / 模型（经 L1）；
-  与真实 L0 的端到端任务需要 L2 的文本 ReAct 降级协议（`tool_protocol="react_text"`，见 `docs/design.md`），
+  与真实 L0 的端到端任务需要 L2 的文本 ReAct 降级协议（`tool_protocol="react_text"`，见 `docs/explanation/design.md`），
   或在后续迭代由 L0 侧补原生 tool calling。
 
 ## 2026-12-26 · 成熟 Agent Runtime 项目调研（借鉴设计依据）
@@ -42,7 +42,7 @@
 调研方式：`curl` 读取 GitHub raw README；`git clone --depth 1` 浅克隆 6 个仓库读源码/规范
 （`modelcontextprotocol/python-sdk`、`openai/openai-agents-python`、`huggingface/smolagents`、
 `SWE-agent/SWE-agent`、`modelcontextprotocol/modelcontextprotocol`、`anthropics/claude-agent-sdk-python`）。
-GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/references.md`。
+GitHub API 匿名 403（限流），未使用 API。完整对照见 `docs/explanation/references.md`。
 
 | 项目 | 读取到的具体机制 |
 |---|---|

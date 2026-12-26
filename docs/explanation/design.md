@@ -1,6 +1,6 @@
 # L2 Agent 运行时 · 设计原理与取舍
 
-> 本文讲**为什么这样设计**；代码/模块约束见 `../ARCHITECTURE.md`，实测事实见 `../findings.md`，
+> 本文讲**为什么这样设计**；代码/模块约束见 `../../ARCHITECTURE.md`，实测事实见 `../../findings.md`，
 > 成熟项目对照见 `references.md`。
 
 ## 1. 设计目标与约束
@@ -48,7 +48,7 @@ run_loop
 
 - 主协议：OpenAI `tools` 定义 + 模型返回 `tool_calls` + `role="tool"` 回填。它是父契约（OpenAI 兼容）
   的原生形态，也是 L5 评测与主流模型的通用路径。
-- L0 联动（已闭环）：P0 时点实测 L0 API 只有 role/content、忽略 `tools`（见 `findings.md`）；
+- L0 联动（已闭环）：P0 时点实测 L0 API 只有 role/content、忽略 `tools`（见 `../../findings.md`）；
   **L0 P7 已按「下层需要时补齐」在 API/模板层补齐原生工具调用**（`tools` / `tool_choice` / `tool_calls` /
   `role="tool"`；`tool_choice` 的 `none` / function 过滤 / `auto` 生效，`required` 仅透传），
   真实 Qwen3-0.6B 的非流式/流式工具调用、tool 结果回填与经 L1 网关透传均已实测通过
@@ -133,7 +133,7 @@ run_loop
   超时后杀容器并标记该 server 失效，下次 run 重连。
 - **为什么不用 E2B / gVisor / Firecracker / microVM**：需要账号/额外运行时/更大工程量，
   MVP 阶段用本机 Docker 已足够演示「无网络、资源受限、非 root、只读」的隔离差距；
-  残留风险（共享内核、Docker daemon root 等价、内核 0-day）写进 `docs/sandbox-threat-model.md`。
+  残留风险（共享内核、Docker daemon root 等价、内核 0-day）写进 `sandbox-threat-model.md`。
 - **示例镜像**：`python:3.12-slim`（已在 P0 拉取并验证 `--network none` 下可运行）；示例 MCP server
   只用标准库实现最小 JSON-RPC，无需在镜像里 `pip install` 任何依赖。
 

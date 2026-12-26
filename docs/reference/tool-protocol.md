@@ -2,8 +2,8 @@
 
 > 讲**怎么实现**：MCP 双 transport 接入、工具命名与 schema 转换、结果归一化、错误分类、
 > 权限判定、超时与失效重连、Docker 沙箱接入点。
-> 原理与取舍见 `design.md` §4、§5、§7；沙箱威胁模型见 `sandbox-threat-model.md`；
-> 接口约束见 `../ARCHITECTURE.md` §3.3–§3.6；实测数字见 `../findings.md`。
+> 原理与取舍见 `../explanation/design.md` §4、§5、§7；沙箱威胁模型见 `../explanation/sandbox-threat-model.md`；
+> 接口约束见 `../../ARCHITECTURE.md` §3.3–§3.6；实测数字见 `../../findings.md`。
 
 ## 1. 模块与依赖方向
 
@@ -122,7 +122,7 @@ mcp/manager.py  MCPManager：懒连接、聚合、工具注册表、调用分发
 - `docker_available()`：同步 `docker info`（5s 超时）；`list_sandbox_containers()`：`docker ps -a --filter name=aicoding-l2-`。
 - `agent check`：存在 `sandbox=true` 的启用 server 时校验 `mounts`（宿主路径存在、显式 `:ro`、容器路径绝对）、
   探测 docker（不可用 → `status="error"` 退出码 1）、提示遗留 `aicoding-l2-*` 容器（warning）。
-- 详细威胁模型与控制措施见 `sandbox-threat-model.md`。
+- 详细威胁模型与控制措施见 `../explanation/sandbox-threat-model.md`。
 
 ## 9. 测试与验收对照（P4）
 

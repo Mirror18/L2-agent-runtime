@@ -14,7 +14,14 @@
 - 提供 CLI（`agent run "<task>"`）与 HTTP API（`:8200`）；
 - Trace 以 JSONL 写入 `$AICODING_TRACE_DIR`，与 L1 共享 `trace_id`。
 
-## 快速开始（P0–P4 可用；serve/runs 待 P5）
+## 当前状态
+
+**P0–P6 全部完成**：子 git / 环境勘察 / 架构与规范骨架；配置校验、SQLite 三表、Trace 与 `agent check`；
+OpenAI 兼容 LLM 客户端与 MCP 双 transport；工具权限、上下文压缩、Agent loop、RunService 与 `agent run`；
+Docker 沙箱（无网络 / 内存 / CPU / 超时 / 只读 / 非 root）；HTTP API（`serve` / `runs list` / `runs show`）；
+全量测试、真实 L1+L0 链路联调取证与验收报告收口。详见 [`progress.md`](progress.md) 与 [`findings.md`](findings.md)。
+
+## 快速开始
 
 ```bash
 cd /home/mirror/projects/dev/aicoding/L2-agent-runtime
@@ -26,23 +33,21 @@ cp docs/config.example.toml agent.toml
 .venv/bin/agent serve --host 127.0.0.1 --port 8200
 ```
 
-## 文档
+## 目录结构
 
-文档索引见 [`docs/README.md`](docs/README.md)：
+```
+L2-agent-runtime/
+├── BOUNDARY.md  ARCHITECTURE.md  CONVENTIONS.md
+├── README.md  task_plan.md  findings.md  progress.md
+├── agent_runtime/       # 源码：cli / config / api / loop / runner / llm / context / policy / mcp / store / trace
+├── tests/               # pytest 测试与 stub LLM/tools
+├── examples/mcp/        # 示例 MCP server（stdio / Streamable HTTP / 沙箱探针）
+└── docs/                # Diátaxis 四象限 + phase-reports + project_report + config.example.toml
+```
 
-- 架构约束：[`ARCHITECTURE.md`](ARCHITECTURE.md)
-- 代码 / 测试 / 文档 / 提交规范：[`CONVENTIONS.md`](CONVENTIONS.md)
-- 执行计划：[`task_plan.md`](task_plan.md)
-- 实测事实：[`findings.md`](findings.md)
-- 进度：[`progress.md`](progress.md)
-- 设计原理与取舍：[`docs/design.md`](docs/design.md)
-- 成熟项目调研对照：[`docs/references.md`](docs/references.md)
-- 配置示例：[`docs/config.example.toml`](docs/config.example.toml)
-- 交付物设计文档（P3–P6）：`docs/agent-loop.md`、`docs/tool-protocol.md`、`docs/sandbox-threat-model.md`
+## 文档导航
 
-## 当前状态
-
-P0–P4 完成：子 git / 环境勘察 / 成熟项目调研 / 架构与规范骨架；依赖与配置校验、SQLite 存储、
-Trace、`agent check`；OpenAI 兼容 LLM 客户端与 MCP 双 transport 客户端；工具权限、上下文压缩、
-Agent loop、RunService 编排、`agent run` CLI；Docker 沙箱（无网络 / 内存 / CPU / 超时 / 只读 / 非 root）
-与 `docs/tool-protocol.md`、`docs/sandbox-threat-model.md`。P5–P6 待实现，见 [`progress.md`](progress.md)。
+完整索引见 [`docs/README.md`](docs/README.md)：
+`docs/tutorials/quickstart.md`、`docs/how-to/`、
+`docs/reference/`（含 [`api.md`](docs/reference/api.md)、[`database-schema.md`](docs/reference/database-schema.md)、[`trace.md`](docs/reference/trace.md)）、
+`docs/explanation/`、`docs/phase-reports/P0–P6`、`docs/project_report.md`。

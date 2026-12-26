@@ -64,18 +64,22 @@
 
 ## 3. 文档规范
 
-- 全部中文；`docs/README.md` 为文档索引，新增文档必须登记。
+- 全部中文；`docs/README.md` 为 Diátaxis 四象限导航总入口，新增文档必须登记到总索引与对应象限 `README.md`。
+- 象限职责：`docs/tutorials/`（从零上手）、`docs/how-to/`（具体任务）、
+  `docs/reference/`（可查事实清单：API / CLI / 配置 / 数据库 schema / Trace / 工具协议）、
+  `docs/explanation/`（原理与取舍、调研对照、交付物设计）、`docs/phase-reports/`（P0–P6 四段式阶段报告）；
+  `docs/project_report.md` 为综合审查与 BOUNDARY 验收报告。
 - `findings.md` **只记实测事实与数字**（带日期、命令、结果），不写推测；配置/环境变化就地更新，不另建真相源。
 - `task_plan.md` 记阶段、验收标准、执行命令；`progress.md` 只勾阶段状态。
-- `docs/design.md` 讲原理与取舍（为什么 native tool_calls 为主、为什么 react_text 降级、为什么 deny 优先、
+- `docs/explanation/design.md` 讲原理与取舍（为什么 native tool_calls 为主、为什么 react_text 降级、为什么 deny 优先、
   为什么压缩追加到 system、为什么用 `docker run` CLI、为什么串行 run），不放事实清单。
 - 交付物设计文档：
-  - `docs/agent-loop.md`（P3）：ReAct 循环状态机、消息协议、终止/错误处理、上下文压缩、native vs react_text；
-  - `docs/tool-protocol.md`（P4）：MCP 两种 transport、工具命名/schema 转换、结果归一化、错误分类、权限、超时；
-  - `docs/sandbox-threat-model.md`（P4）：资产、攻击面、控制措施、残留风险、非目标；
+  - `docs/explanation/agent-loop.md`（P3）：ReAct 循环状态机、消息协议、终止/错误处理、上下文压缩、native vs react_text；
+  - `docs/reference/tool-protocol.md`（P4）：MCP 两种 transport、工具命名/schema 转换、结果归一化、错误分类、权限、超时；
+  - `docs/explanation/sandbox-threat-model.md`（P4）：资产、攻击面、控制措施、残留风险、非目标；
   - `docs/project_report.md`（P6）：审查与综合报告 + BOUNDARY 验收证据。
 - 文档中的数字/指标（压缩前后估算 token、端到端延迟、测试数量）必须给可复现命令与原始数据，不得手写估算值。
-- `docs/config.example.toml` 是可复制的配置示例，字段与 `ARCHITECTURE.md` §3.8 保持一致。
+- `docs/config.example.toml` 保持 `docs/` 原位（`tests/test_config.py` 硬编码引用），字段与 `ARCHITECTURE.md` §3.8 一致。
 
 ## 4. Git 与提交规范
 
@@ -91,11 +95,11 @@
 
 | 阶段 | 必须存在 | 必须通过的验证 |
 |---|---|---|
-| P0 | 子 git、`ARCHITECTURE.md`、`CONVENTIONS.md`、`task_plan.md`、`findings.md`、`progress.md`、`docs/README.md`、`docs/design.md`、`docs/references.md`、`docs/config.example.toml`、`requirements.txt`、`pytest.ini`、`pyproject.toml` | 子仓库提交完成；父仓库 clean |
+| P0 | 子 git、`ARCHITECTURE.md`、`CONVENTIONS.md`、`task_plan.md`、`findings.md`、`progress.md`、`docs/README.md`、`docs/explanation/design.md`、`docs/explanation/references.md`、`docs/config.example.toml`、`requirements.txt`、`pytest.ini`、`pyproject.toml` | 子仓库提交完成；父仓库 clean |
 | P1 | `.venv`、`agent_runtime/__init__.py`、`config.py`、`store/sqlite.py`、`trace.py`、`cli.py`、`__main__.py` | `agent check` 通过；配置校验 / Store CRUD / Trace JSONL 单测全绿 |
 | P2 | `llm.py`、`mcp/tools.py`、`mcp/client.py`、`mcp/manager.py`、`tests/stubs/mcp_stdio_server.py`、`examples/mcp/` 示例 server | stub LLM 的流式/非流式 tool_calls 与 usage 聚合全绿；真实 stdio（示例 server）+ 真实 Streamable HTTP 的 `list_tools` / `call_tool` 全绿；连接失败 / 超时 / `isError` 处理覆盖 |
-| P3 | `policy.py`、`context.py`、`loop.py`、`runner.py`、CLI `agent run`、`docs/agent-loop.md` | mock LLM + 2 个以上工具的端到端 run 成功；deny 工具被拒后 Agent 继续并最终完成；`max_turns` 生效；>80% 上下文触发压缩且不崩溃、消息配对合法；`agent run "<task>"` 一条命令跑通 |
-| P4 | `mcp/sandbox.py`、沙箱配置示例、`examples/mcp/` 沙箱可运行示例、`docs/tool-protocol.md`、`docs/sandbox-threat-model.md` | 真实 Docker 沙箱：工具发现 + 调用通过；容器内无外网；内存/CPU/超时超限被限制并终止；无残留容器；`agent check` 能检测 docker 可用性 |
+| P3 | `policy.py`、`context.py`、`loop.py`、`runner.py`、CLI `agent run`、`docs/explanation/agent-loop.md` | mock LLM + 2 个以上工具的端到端 run 成功；deny 工具被拒后 Agent 继续并最终完成；`max_turns` 生效；>80% 上下文触发压缩且不崩溃、消息配对合法；`agent run "<task>"` 一条命令跑通 |
+| P4 | `mcp/sandbox.py`、沙箱配置示例、`examples/mcp/` 沙箱可运行示例、`docs/reference/tool-protocol.md`、`docs/explanation/sandbox-threat-model.md` | 真实 Docker 沙箱：工具发现 + 调用通过；容器内无外网；内存/CPU/超时超限被限制并终止；无残留容器；`agent check` 能检测 docker 可用性 |
 | P5 | `api/app.py`、`api/runs.py`、CLI `serve` / `runs`、SQLite 查询、Trace 三类事件 | TestClient 覆盖 `/healthz`、`POST /v1/runs`、`GET /v1/runs/{run_id}`、`GET /v1/runs`（含 404/422）；运行记录轮次/工具/token/耗时可查；Trace `agent_run`/`llm`/`tool` 字段齐全、共享 `trace_id`、`X-Trace-Id` 传给 L1 |
 | P6 | 全量测试、真实 L1+L0 链路联调（native `tool_calls` 端到端；`react_text` 可选降级单测）、`docs/project_report.md`、BOUNDARY 验收逐条证据 | 全部测试通过；端到端验收全绿；`git status` clean |
 

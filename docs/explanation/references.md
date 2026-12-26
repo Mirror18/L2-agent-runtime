@@ -5,7 +5,7 @@
 > `openai/openai-agents-python`、`huggingface/smolagents`、`SWE-agent/SWE-agent`、
 > `modelcontextprotocol/modelcontextprotocol`、`anthropics/claude-agent-sdk-python`）。
 > `api.github.com` 匿名 403（限流），未使用 API。本文回答「每个设计决策借自哪里、放弃了什么、为什么」，
-> 供后续迭代回查。项目机制摘要事实另见 `../findings.md` 2026-12-26 调研小节。
+> 供后续迭代回查。项目机制摘要事实另见 `../../findings.md` 2026-12-26 调研小节。
 
 ## 1. 参考项目清单
 
@@ -31,7 +31,7 @@
 > 差异在线程级高级能力（多 Agent、durable execution、托管沙箱、评测平台、控制面），
 > 均被本项目 BOUNDARY 列为非目标或归 L3/L5。
 
-## 2. 采纳的借鉴（已写入 `ARCHITECTURE.md` / `docs/design.md`）
+## 2. 采纳的借鉴（已写入 `ARCHITECTURE.md` / `design.md`）
 
 | # | 采纳项 | 来源（具体机制） | 落到 L2 的形态 |
 |---|---|---|---|

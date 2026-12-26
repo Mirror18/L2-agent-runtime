@@ -68,7 +68,7 @@ agent_runtime/runner.py                 RunService：一次 run 的唯一编排�
 | CLI | `agent_runtime/cli.py` | `main(argv) -> int`：`check` / `run` / `serve` / `runs list` / `runs show`；console script `agent` | P1/P3/P5 |
 | 入口 | `agent_runtime/__main__.py` | `python -m agent_runtime ...` → `cli.main()` | P1 |
 
-## 3. 关键设计约束（实现前先读 `docs/design.md`）
+## 3. 关键设计约束（实现前先读 `docs/explanation/design.md`）
 
 ### 3.1 一次 run 的生命周期（固定顺序）
 
@@ -224,7 +224,7 @@ POST /v1/runs 或 CLI agent run
   容器名统一 `aicoding-l2-*`，`cleanup_container` 拒绝删除非该前缀容器；`agent check` 提示遗留容器。
 - 检测：`agent check` 在存在 `sandbox=true` 的 server 时调用 `docker_available()`（`docker info`），
   不可用则退出非 0 并给出提示；同时校验 `mounts`（宿主路径存在、显式 `:ro`）并提示遗留容器。
-- 沙箱威胁模型见 `docs/sandbox-threat-model.md`（P4 交付）。
+- 沙箱威胁模型见 `docs/explanation/sandbox-threat-model.md`（P4 交付）。
 
 ### 3.7 SQLite 存储模型（`store/sqlite.py`）
 
@@ -309,7 +309,7 @@ tool_calls(
 - `GET /v1/runs?limit=50&offset=0&status=` → `{"runs": [ ...run 摘要（不含 turns_detail）... ], "total": n}`，
   按 `created_at DESC`。
 - 错误体（L2 自有 API）：`{"error": {"message": "...", "type": "...", "code": "..."}}`；
-  404 用 `code="run_not_found"`；422 保留 FastAPI 默认结构（或统一包装，P5 定稿并写入 `docs/tool-protocol.md`）。
+  404 用 `code="run_not_found"`；422 保留 FastAPI 默认结构（详见 `docs/reference/api.md`）。
 
 **CLI（console script `agent`，等价于 `python -m agent_runtime`）**
 
@@ -398,4 +398,9 @@ name / model / input_tokens / output_tokens / cost_usd / latency_ms / status / e
 - 新增模块必须能对应到 §2 表格的一格；分层或依赖方向变化先改本文。
 - 对外契约（HTTP 字段、环境变量、Trace 格式）以父仓库 `docs/integration.md` 为准；L2 不改父契约，
   如需新增字段必须回到父仓库同步文档。
-- `docs/design.md` 讲原理与取舍；`docs/README.md` 为文档索引；新增文档必须登记。
+- `docs/explanation/design.md` 讲原理与取舍；`docs/reference/database-schema.md` 为 3 表 DDL 事实源；
+  `docs/reference/trace.md` 为 Trace 事件事实源；`docs/README.md` 为 Diátaxis 四象限文档索引；新增文档必须登记。
+- 文档架构约定：`docs/tutorials/`（从零上手）、`docs/how-to/`（具体任务）、
+  `docs/reference/`（可查事实清单：API / CLI / 配置 / 数据库 / Trace / 工具协议）、
+  `docs/explanation/`（原理与取舍、调研对照、交付物设计）、`docs/phase-reports/`（P0–P6 四段式阶段报告）；
+  `docs/config.example.toml` 保持原位（`tests/test_config.py` 硬编码引用）。
