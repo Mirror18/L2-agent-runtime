@@ -33,6 +33,7 @@ class CreateRunRequest(BaseModel):
     tools_allow: list[str] | None = Field(default=None, description="工具白名单规则")
     tools_deny: list[str] | None = Field(default=None, description="工具黑名单规则")
     max_turns: int | None = Field(default=None, ge=1, description="最大轮数（>=1）")
+    async_mode: bool = Field(default=False, description="true 时后台执行并立即返回 run_id（可 cancel）")
     trace_id: str | None = Field(default=None, description="可选外部传入的 trace_id")
     parent_span_id: str | None = Field(default=None, description="可选父 span ID（缺省回落 X-Parent-Span-Id）")
 
@@ -139,8 +140,31 @@ async def create_run(
         trace_id=trace_id,
         parent_span_id=parent_span_id,
     )
+    if req.async_mode:
+        return await service.submit(run_req)
     result = await service.run(run_req)
     return result.to_dict()
+
+
+@router.post("/{run_id}/cancel", status_code=200)
+async def cancel_run(
+    run_id: str,
+    service: RunService = Depends(get_service),
+) -> dict[str, Any]:
+    """强制中止在途 Agent 任务（把记录置为 cancelled 并返回最新详情）。"""
+    detail = await service.cancel(run_id)
+    if detail is None:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "message": f"Run '{run_id}' 不存在",
+                "type": "not_found",
+                "code": "run_not_found",
+            },
+        )
+    payload = serialize_run_detail(detail)
+    payload["cancelled"] = detail.run.status == "cancelled"
+    return payload
 
 
 @router.get("/{run_id}", status_code=200)

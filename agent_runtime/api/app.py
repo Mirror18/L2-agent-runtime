@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from agent_runtime.api import runs
@@ -49,6 +50,14 @@ def create_app(
         lifespan=lifespan,
     )
 
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Trace-Id"],
+    )
     app.state.config = config
     app.state.store = store
     app.state.service = service
@@ -78,6 +87,50 @@ def create_app(
     async def healthz() -> dict[str, str]:
         """健康检查端点（父仓库契约：GET /healthz -> 200 {"status":"ok"}）。"""
         return {"status": "ok"}
+
+    @app.get("/admin/mcp/tools", tags=["admin"])
+    async def admin_mcp_tools(request: Request) -> dict[str, Any]:
+        """当前加载的全部 MCP 工具定义与 Server 健康探活状态。"""
+        service = getattr(request.app.state, "service", None)
+        if service is None:
+            raise HTTPException(
+                status_code=503,
+                detail={"message": "service 尚未初始化", "type": "http_error", "code": "service_unavailable"},
+            )
+        manager = service.mcp_manager
+        await manager.ensure_started()
+        return {
+            "servers": manager.server_statuses(),
+            "tools": manager.list_tool_details(),
+            "unavailable_servers": list(manager.unavailable_servers),
+        }
+
+    @app.post("/admin/mcp/tools/{server}/{tool}/probe", tags=["admin"])
+    async def admin_probe_mcp_tool(server: str, tool: str, request: Request) -> dict[str, Any]:
+        """单工具连通性即时探测（请求体可选 {"arguments": {...}}）。"""
+        service = getattr(request.app.state, "service", None)
+        if service is None:
+            raise HTTPException(
+                status_code=503,
+                detail={"message": "service 尚未初始化", "type": "http_error", "code": "service_unavailable"},
+            )
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        arguments = {}
+        if isinstance(body, dict) and isinstance(body.get("arguments"), dict):
+            arguments = body["arguments"]
+        manager = service.mcp_manager
+        await manager.ensure_started()
+        result_text, is_error = await manager.call_tool(server, tool, arguments)
+        return {
+            "server": server,
+            "tool": tool,
+            "arguments": arguments,
+            "is_error": bool(is_error),
+            "result": result_text,
+        }
 
     app.include_router(runs.router)
     return app

@@ -112,6 +112,8 @@ class RunService:
         self.llm = llm
         self.mcp_manager = mcp_manager
         self._lock = asyncio.Lock()
+        # run_id -> 对应的 asyncio.Task（用于 /v1/runs/{id}/cancel 强制中止）
+        self._inflight: dict[str, asyncio.Task[Any]] = {}
 
     @classmethod
     def from_config(
@@ -172,24 +174,143 @@ class RunService:
             request_deny=request.tools_deny,
         )
 
-    async def run(self, request: RunRequest) -> RunResult:
+    async def run(
+        self,
+        request: RunRequest,
+        *,
+        run_id: str | None = None,
+        trace_id: str | None = None,
+        model: str | None = None,
+        skip_create: bool = False,
+        register: bool = True,
+    ) -> RunResult:
         """串行执行一次 run：建记录 → 工具发现 → 循环 → 落盘与 Trace → 返回结果。"""
         task = (request.task or "").strip()
         if not task:
             raise ValueError("task 不能为空")
 
-        async with self._lock:
-            return await self._run_locked(request, task)
+        actual_run_id = run_id or new_run_id()
+        current = asyncio.current_task()
+        if register and current is not None:
+            self._inflight[actual_run_id] = current
+        try:
+            async with self._lock:
+                return await self._run_locked(
+                    request,
+                    task,
+                    run_id=actual_run_id,
+                    trace_id=trace_id,
+                    model=model,
+                    skip_create=skip_create,
+                )
+        finally:
+            if register and self._inflight.get(actual_run_id) is current:
+                self._inflight.pop(actual_run_id, None)
 
-    async def _run_locked(self, request: RunRequest, task: str) -> RunResult:
-        cfg = self.config
+    async def submit(self, request: RunRequest) -> dict[str, Any]:
+        """异步提交一次 run：立即落库并返回 run_id，后台串行执行（支持 cancel 中止）。"""
+        task = (request.task or "").strip()
+        if not task:
+            raise ValueError("task 不能为空")
         run_id = new_run_id()
         trace_id = request.trace_id or new_trace_id()
-        model = request.model or cfg.agent.model
+        model = request.model or self.config.agent.model
+        await self.store.create_run(run_id=run_id, trace_id=trace_id, task=task, model=model)
+        background = asyncio.create_task(
+            self._run_background(request, task, run_id, trace_id, model)
+        )
+        self._inflight[run_id] = background
+        background.add_done_callback(
+            lambda t, rid=run_id: self._inflight.pop(rid, None)
+            if self._inflight.get(rid) is t
+            else None
+        )
+        return {
+            "run_id": run_id,
+            "trace_id": trace_id,
+            "model": model,
+            "status": "running",
+        }
+
+    async def _run_background(
+        self, request: RunRequest, task: str, run_id: str, trace_id: str, model: str
+    ) -> RunResult:
+        try:
+            return await self.run(
+                request,
+                run_id=run_id,
+                trace_id=trace_id,
+                model=model,
+                skip_create=True,
+                register=False,
+            )
+        except asyncio.CancelledError:
+            await self._mark_cancelled(run_id)
+            raise
+
+    async def _mark_cancelled(self, run_id: str) -> None:
+        """把仍在 running 的记录置为 cancelled 并补一条 Trace。"""
+        record = await self.store.get_run(run_id)
+        if record is None or record.status != "running":
+            return
+        await self.store.finish_run(
+            run_id,
+            status="cancelled",
+            final_answer=None,
+            error="cancelled by user",
+            turns=record.turns,
+            tool_calls_count=record.tool_calls_count,
+            input_tokens=record.input_tokens,
+            output_tokens=record.output_tokens,
+            latency_ms=record.latency_ms,
+        )
+        self.trace_writer.emit(
+            "agent_run",
+            "agent_run",
+            trace_id=record.trace_id,
+            status="error",
+            error="cancelled by user",
+            model=record.model,
+            attrs={"run_id": run_id, "cancelled": True},
+        )
+
+    async def cancel(self, run_id: str) -> Any:
+        """强制中止运行实例：取消在途任务并把记录置为 cancelled；返回最新详情或 None。"""
+        task = self._inflight.get(run_id)
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception:  # noqa: BLE001 - 被取消任务的异常不向管理面泄漏
+                pass
+        record = await self.store.get_run(run_id)
+        if record is None:
+            return None
+        if record.status == "running":
+            await self._mark_cancelled(run_id)
+        return await self.store.get_run_detail(run_id)
+
+    async def _run_locked(
+        self,
+        request: RunRequest,
+        task: str,
+        *,
+        run_id: str | None = None,
+        trace_id: str | None = None,
+        model: str | None = None,
+        skip_create: bool = False,
+    ) -> RunResult:
+        cfg = self.config
+        run_id = run_id or new_run_id()
+        trace_id = trace_id or request.trace_id or new_trace_id()
+        model = model or request.model or cfg.agent.model
         root_span_id = self.trace_writer.new_span_id()
         started_at = time.perf_counter()
 
-        await self.store.create_run(run_id=run_id, trace_id=trace_id, task=task, model=model)
+        if not skip_create:
+            await self.store.create_run(run_id=run_id, trace_id=trace_id, task=task, model=model)
 
         loop_result: LoopResult | None = None
         fatal_error: str | None = None

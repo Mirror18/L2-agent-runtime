@@ -116,6 +116,38 @@ class MCPManager:
         """获取所有可用工具的 OpenAI Chat Completions tools 格式定义。"""
         return self.registry.to_openai_tools()
 
+    def list_tool_details(self) -> list[dict[str, Any]]:
+        """返回全部已注册工具的完整定义（供 /admin/mcp/tools 展示）。"""
+        return [
+            {
+                "server": b.server,
+                "tool": b.tool,
+                "canonical_name": b.canonical_name,
+                "model_name": b.model_name,
+                "description": b.description,
+                "parameters": b.input_schema,
+            }
+            for b in self.registry.get_bindings()
+        ]
+
+    def server_statuses(self) -> list[dict[str, Any]]:
+        """返回每个 MCP Server 的连接与健康状态快照。"""
+        statuses: list[dict[str, Any]] = []
+        for cfg in self.server_configs:
+            conn = self._connections.get(cfg.name)
+            connected = bool(conn is not None and getattr(conn, "is_connected", False))
+            statuses.append(
+                {
+                    "name": cfg.name,
+                    "transport": getattr(cfg, "transport", "stdio"),
+                    "enabled": bool(cfg.enabled),
+                    "connected": connected,
+                    "unavailable": cfg.name in self.unavailable_servers,
+                    "sandbox": bool(getattr(cfg, "sandbox", False)),
+                }
+            )
+        return statuses
+
     def resolve_tool(self, model_name: str) -> ToolBinding | None:
         """根据模型输出的工具名称反查内部工具绑定。"""
         return self.registry.resolve(model_name)

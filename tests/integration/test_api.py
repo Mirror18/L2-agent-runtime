@@ -378,3 +378,59 @@ def test_lifespan_closes_service_resources(tmp_path: Path) -> None:
         assert closed is False
 
     assert closed is True
+
+
+def test_async_run_can_be_cancelled(tmp_path: Path) -> None:
+    """async_mode 提交后可通过 cancel 强制中止并落 cancelled 终态。"""
+    import asyncio as _asyncio
+
+    class BlockingLLM:
+        async def chat_completion(self, *args: Any, **kwargs: Any) -> Any:
+            await _asyncio.sleep(60)
+            return make_response(content="never")
+
+    cfg = _test_config(tmp_path)
+    service, store, _trace = _build_service(cfg, BlockingLLM())
+    app = create_app(config=cfg, store=store, service=service)
+    with TestClient(app) as client:
+        resp = client.post("/v1/runs", json={"task": "长任务", "async_mode": True})
+        assert resp.status_code == 200, resp.text
+        started = resp.json()
+        assert started["status"] == "running" and started["run_id"].startswith("run_")
+
+        cancelled = client.post(f"/v1/runs/{started['run_id']}/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        body = cancelled.json()
+        assert body["cancelled"] is True and body["status"] == "cancelled"
+
+        detail = client.get(f"/v1/runs/{started['run_id']}").json()
+        assert detail["status"] == "cancelled" and detail["error"] == "cancelled by user"
+
+        # 幂等：再次取消已完成/已取消的任务返回当前状态
+        again = client.post(f"/v1/runs/{started['run_id']}/cancel")
+        assert again.status_code == 200 and again.json()["cancelled"] is True
+        assert client.post("/v1/runs/run_missing/cancel").status_code == 404
+
+
+def test_admin_mcp_tools_and_probe(tmp_path: Path) -> None:
+    """GET /admin/mcp/tools 返回工具定义与 Server 健康状态；单工具可即时探测。"""
+    cfg = _test_config(tmp_path)
+    llm = StubLLM([make_response(content="ok")])
+    service, store, _trace = _build_service(cfg, llm)
+    app = create_app(config=cfg, store=store, service=service)
+    with TestClient(app) as client:
+        resp = client.get("/admin/mcp/tools")
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert any(s["name"] == "calc" and s["connected"] for s in data["servers"])
+        assert any(t["server"] == "calc" and t["tool"] == "multiply" for t in data["tools"])
+        multiply = next(t for t in data["tools"] if t["tool"] == "multiply")
+        assert multiply["canonical_name"] == "calc.multiply"
+        assert "properties" in multiply["parameters"]
+
+        probe = client.post(
+            "/admin/mcp/tools/calc/multiply/probe", json={"arguments": {"a": 6, "b": 7}}
+        )
+        assert probe.status_code == 200, probe.text
+        probe_body = probe.json()
+        assert probe_body["is_error"] is False and "42" in probe_body["result"]
