@@ -7,12 +7,12 @@ import pytest
 
 from agent_runtime.config import MCPServerConfig
 from agent_runtime.mcp.manager import MCPManager
-from tests.test_mcp_http import http_mcp_server  # reuse fixture
+from tests.integration.test_mcp_http import http_mcp_server  # reuse fixture
 
 
 @pytest.fixture
 def calc_stdio_config() -> MCPServerConfig:
-    calc_path = str(Path(__file__).parent.parent / "examples" / "mcp" / "calc_server.py")
+    calc_path = str(Path(__file__).parent.parent.parent / "examples" / "mcp" / "calc_server.py")
     return MCPServerConfig(
         name="local_calc",
         transport="stdio",

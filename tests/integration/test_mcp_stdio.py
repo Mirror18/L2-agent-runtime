@@ -12,7 +12,7 @@ from agent_runtime.mcp.tools import normalize_tool_result
 
 @pytest.fixture
 def calc_server_config() -> MCPServerConfig:
-    calc_path = str(Path(__file__).parent.parent / "examples" / "mcp" / "calc_server.py")
+    calc_path = str(Path(__file__).parent.parent.parent / "examples" / "mcp" / "calc_server.py")
     return MCPServerConfig(
         name="calc",
         transport="stdio",

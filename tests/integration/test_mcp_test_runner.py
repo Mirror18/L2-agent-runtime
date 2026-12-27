@@ -14,7 +14,7 @@ from agent_runtime.mcp.tools import normalize_tool_result
 
 @pytest.fixture
 def runner_config() -> MCPServerConfig:
-    server_path = str(Path(__file__).parent.parent / "examples" / "mcp" / "test_runner_server.py")
+    server_path = str(Path(__file__).parent.parent.parent / "examples" / "mcp" / "test_runner_server.py")
     return MCPServerConfig(
         name="test_runner", transport="stdio", command=sys.executable, args=[server_path]
     )

@@ -31,7 +31,7 @@ from agent_runtime.mcp.sandbox import (
     validate_mounts,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 CALC_SERVER = REPO_ROOT / "examples" / "mcp" / "calc_server.py"
 PROBE_SERVER = REPO_ROOT / "examples" / "mcp" / "sandbox_probe_server.py"
 SANDBOX_IMAGE = "python:3.12-slim"
@@ -670,7 +670,7 @@ def test_cli_agent_run_with_sandbox_relative_mount(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """CLI `agent run` + 沙箱 server：相对挂载按配置文件所在目录解析，端到端成功且无残留容器。"""
-    from tests.test_e2e_cli import _StubGateway
+    from tests.e2e.test_e2e_cli import _StubGateway
 
     mcp_dir = tmp_path / "mcp"
     mcp_dir.mkdir()

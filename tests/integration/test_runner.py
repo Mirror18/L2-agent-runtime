@@ -20,7 +20,7 @@ from agent_runtime.store.postgres import Store
 from agent_runtime.trace import TraceWriter
 from tests.stubs.llm import StubLLM, make_response, make_tool_call
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 CALC_SERVER = str(REPO_ROOT / "examples" / "mcp" / "calc_server.py")
 
 

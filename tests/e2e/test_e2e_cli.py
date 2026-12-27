@@ -18,7 +18,7 @@ from agent_runtime import cli
 from agent_runtime.store.postgres import Store
 from agent_runtime.trace import TraceWriter
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 pytestmark = pytest.mark.e2e
 CALC_SERVER = str(REPO_ROOT / "examples" / "mcp" / "calc_server.py")
