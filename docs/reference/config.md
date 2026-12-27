@@ -40,6 +40,7 @@
 | `max_tool_calls` | int | `16` | ≥0，0 表示不限 |
 | `tool_protocol` | `"native" \| "react_text"` | `"native"` | 原生 tool_calls 主协议 / 文本 JSON 降级 |
 | `use_stream` | bool | `true` | LLM 调用是否流式 |
+| `temperature` | float \| null | `0.0` | `[0, 2]`；工具选择需要可复现，默认 0.0 |
 | `tool_timeout_s` | float | `30.0` | >0 |
 | `connect_timeout_s` | float | `15.0` | >0 |
 | `llm_timeout_s` | float | `120.0` | >0 |

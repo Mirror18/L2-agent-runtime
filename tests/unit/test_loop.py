@@ -435,3 +435,28 @@ async def test_native_loop_empty_tool_calls_content_is_final_answer() -> None:
     assert result.final_answer == "直接回答"
     assert len(result.turns) == 1
     assert result.turns[0].tool_call_count == 0
+
+
+@pytest.mark.asyncio
+async def test_native_loop_passes_configured_temperature() -> None:
+    """采样温度来自 [agent].temperature（默认 0.0），并透传给 LLM 调用。"""
+    llm = StubLLM([make_response(content="ok", finish_reason="stop")])
+    result = await run_loop(
+        RunRequest(task="hi"),
+        _cfg(temperature=0.25),
+        llm,
+        FakeTools(),
+        ToolPolicy(allow=["*"], deny=[]),
+    )
+    assert result.status == "ok"
+    assert llm.calls and llm.calls[0]["temperature"] == pytest.approx(0.25)
+
+    default_llm = StubLLM([make_response(content="ok", finish_reason="stop")])
+    await run_loop(
+        RunRequest(task="hi"),
+        _cfg(),
+        default_llm,
+        FakeTools(),
+        ToolPolicy(allow=["*"], deny=[]),
+    )
+    assert default_llm.calls[0]["temperature"] == pytest.approx(0.0)

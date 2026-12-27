@@ -471,6 +471,7 @@ async def run_loop(
                 messages=messages,
                 model=model,
                 tools=openai_tools if protocol == "native" and openai_tools else None,
+                temperature=cfg.temperature,
                 stream=cfg.use_stream if protocol == "native" else False,
                 trace_id=trace_id,
                 parent_span_id=llm_span_id,

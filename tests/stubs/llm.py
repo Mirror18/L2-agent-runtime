@@ -81,6 +81,7 @@ class StubLLM:
             "model": model,
             "tools": tools,
             "tool_choice": tool_choice,
+            "temperature": temperature,
             "stream": stream,
             "trace_id": trace_id,
             "parent_span_id": parent_span_id,

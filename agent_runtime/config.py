@@ -75,6 +75,7 @@ class AgentConfig(BaseModel):
     max_tool_calls: int = Field(default=16, ge=0)
     tool_protocol: Literal["native", "react_text"] = "native"
     use_stream: bool = True
+    temperature: float | None = Field(default=0.0, ge=0.0, le=2.0)
     tool_timeout_s: float = Field(default=30.0, gt=0)
     connect_timeout_s: float = Field(default=15.0, gt=0)
     llm_timeout_s: float = Field(default=120.0, gt=0)
