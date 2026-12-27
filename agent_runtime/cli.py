@@ -13,7 +13,7 @@ from agent_runtime.config import AppConfig, ConfigError
 from agent_runtime.loop import RunRequest
 from agent_runtime.mcp import sandbox as sandbox_mod
 from agent_runtime.runner import RunService, config_base_dir
-from agent_runtime.store.sqlite import Store
+from agent_runtime.store.postgres import Store
 
 logger = logging.getLogger(__name__)
 
@@ -85,13 +85,21 @@ def _cmd_check(args: argparse.Namespace) -> int:
     warnings: list[str] = []
 
     try:
-        store = Store(config.server.db_path)
-        try:
-            store.init_schema()
-        finally:
-            store.close()
+        import asyncio
+
+        store = Store(config.server.database_url, schema=config.server.db_schema)
+
+        async def _check_store() -> None:
+            try:
+                await store.verify_schema()
+            finally:
+                await store.close()
+
+        asyncio.run(_check_store())
     except Exception as exc:  # noqa: BLE001 - 检查命令需汇总为错误并退出非 0
-        errors.append(f"初始化 SQLite 失败 ({config.server.db_path}): {exc}")
+        errors.append(
+            f"连接 PostgreSQL 失败 ({config.server.database_url} schema={config.server.db_schema}): {exc}"
+        )
 
     sandbox_servers = [
         server.name
@@ -134,7 +142,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
         "config": config.source_path or "(defaults)",
         "host": config.server.host,
         "port": config.server.port,
-        "db_path": config.server.db_path,
+        "database_url": config.server.database_url,
+        "db_schema": config.server.db_schema,
         "trace_dir": os.environ.get("AICODING_TRACE_DIR") or config.server.trace_dir,
         "model": config.agent.model,
         "tool_protocol": config.agent.tool_protocol,
@@ -270,14 +279,18 @@ def _cmd_runs_list(args: argparse.Namespace) -> int:
         print(f"配置错误: {exc}", file=sys.stderr)
         return 1
 
-    store = Store(config.server.db_path)
-    try:
-        store.init_schema()
-        records, total = store.list_runs(
-            limit=args.limit, offset=args.offset, status=args.status
-        )
-    finally:
-        store.close()
+    import asyncio
+
+    async def _load():
+        store = Store(config.server.database_url, schema=config.server.db_schema)
+        try:
+            return await store.list_runs(
+                limit=args.limit, offset=args.offset, status=args.status
+            )
+        finally:
+            await store.close()
+
+    records, total = asyncio.run(_load())
 
     if not records:
         print("未找到运行记录", file=sys.stderr)
@@ -309,12 +322,16 @@ def _cmd_runs_show(args: argparse.Namespace) -> int:
         print(f"配置错误: {exc}", file=sys.stderr)
         return 1
 
-    store = Store(config.server.db_path)
-    try:
-        store.init_schema()
-        detail = store.get_run_detail(args.run_id)
-    finally:
-        store.close()
+    import asyncio
+
+    async def _load():
+        store = Store(config.server.database_url, schema=config.server.db_schema)
+        try:
+            return await store.get_run_detail(args.run_id)
+        finally:
+            await store.close()
+
+    detail = asyncio.run(_load())
 
     if detail is None:
         print(f"错误: 运行记录 '{args.run_id}' 不存在", file=sys.stderr)

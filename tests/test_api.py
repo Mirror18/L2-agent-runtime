@@ -22,7 +22,7 @@ from agent_runtime.config import AppConfig
 from agent_runtime.llm import LLMError
 from agent_runtime.mcp.manager import MCPManager
 from agent_runtime.runner import RunService
-from agent_runtime.store.sqlite import Store
+from agent_runtime.store.postgres import Store
 from agent_runtime.trace import TraceWriter
 from tests.stubs.llm import StubLLM, make_response, make_tool_call
 
@@ -30,11 +30,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CALC_SERVER = str(REPO_ROOT / "examples" / "mcp" / "calc_server.py")
 
 
+from tests.conftest import TEST_DB_URL, TEST_SCHEMA
 def _test_config(tmp_path: Path) -> AppConfig:
     return AppConfig.model_validate(
         {
             "server": {
-                "db_path": str(tmp_path / "test_api.db"),
+                "database_url": TEST_DB_URL,
+                "db_schema": TEST_SCHEMA,
                 "trace_dir": str(tmp_path / "test_traces"),
             },
             "agent": {
@@ -61,8 +63,7 @@ def _build_service(
     config: AppConfig,
     llm: Any,
 ) -> tuple[RunService, Store, TraceWriter]:
-    store = Store(config.server.db_path)
-    store.init_schema()
+    store = Store(TEST_DB_URL, schema=TEST_SCHEMA)
     trace = TraceWriter(config.server.trace_dir)
     manager = MCPManager(
         config.mcp_servers,
@@ -71,6 +72,7 @@ def _build_service(
         tool_output_max_chars=config.agent.tool_output_max_chars,
     )
     service = RunService(config, store, trace, llm, manager)
+    service._owns_store = True
     return service, store, trace
 
 
@@ -357,13 +359,12 @@ def test_lifespan_closes_service_resources(tmp_path: Path) -> None:
 
     class ClosingService:
         def __init__(self) -> None:
-            self.store = Store(cfg.server.db_path)
-            self.store.init_schema()
+            self.store = Store(TEST_DB_URL, schema=TEST_SCHEMA)
 
-        def get_run(self, run_id: str) -> Any:
+        async def get_run(self, run_id: str) -> Any:
             return None
 
-        def list_runs(self, *args: Any, **kwargs: Any) -> Any:
+        async def list_runs(self, *args: Any, **kwargs: Any) -> Any:
             return [], 0
 
         async def aclose(self) -> None:

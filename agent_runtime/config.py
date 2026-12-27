@@ -24,6 +24,8 @@ from pydantic import (
 ENV_AGENT_CONFIG = "AICODING_AGENT_CONFIG"
 ENV_TRACE_DIR = "AICODING_TRACE_DIR"
 ENV_GATEWAY_URL = "AICODING_GATEWAY_URL"
+ENV_DATABASE_URL = "AICODING_L2_DATABASE_URL"
+ENV_DB_SCHEMA = "AICODING_L2_DB_SCHEMA"
 
 _SERVER_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 _MEMORY_RE = re.compile(r"^[0-9]+[bkmgBKMG]?$")
@@ -33,6 +35,24 @@ class ConfigError(ValueError):
     """配置读取或校验失败。"""
 
 
+def _dotenv_values() -> dict[str, str]:
+    """读取层根目录 .env，作为未显式设置时的本地兜底默认值。"""
+    env_file = Path(__file__).resolve().parents[1] / ".env"
+    values: dict[str, str] = {}
+    if not env_file.is_file():
+        return values
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            values[key] = value
+    return values
+
+
 class ServerConfig(BaseModel):
     """HTTP 服务与本地数据路径配置。"""
 
@@ -40,7 +60,8 @@ class ServerConfig(BaseModel):
 
     host: str = "127.0.0.1"
     port: int = Field(default=8200, ge=1, le=65535)
-    db_path: str = "data/agent.db"
+    database_url: str = "postgresql://aicoding:aicoding@127.0.0.1:55432/aicoding"
+    db_schema: str = "l2"
     trace_dir: str = "./traces"
 
 
@@ -254,8 +275,10 @@ class AppConfig(BaseModel):
         环境变量 `AICODING_TRACE_DIR` 覆盖 `server.trace_dir`，
         `AICODING_GATEWAY_URL` 覆盖 `gateway.base_url`；校验失败抛 `ConfigError`。
         """
-        environ: Mapping[str, str] = os.environ if env is None else env
-        config_path = _resolve_config_path(path, environ)
+        dotenv = _dotenv_values() if env is None else {}
+        process_env: Mapping[str, str] = os.environ if env is None else env
+        path_env: Mapping[str, str] = {**dotenv, **process_env} if env is None else process_env
+        config_path = _resolve_config_path(path, path_env)
 
         data: dict[str, Any] = {}
         if config_path is not None:
@@ -271,7 +294,11 @@ class AppConfig(BaseModel):
                 raise ConfigError(f"配置文件顶层必须是 table: {config_path}")
             data = parsed
 
-        _apply_env_overrides(data, environ)
+        if env is None:
+            _apply_env_overrides(data, dotenv, only_if_missing=True)
+            _apply_env_overrides(data, process_env)
+        else:
+            _apply_env_overrides(data, process_env)
 
         try:
             config = cls.model_validate(data)
@@ -306,8 +333,29 @@ def _resolve_config_path(
     return None
 
 
-def _apply_env_overrides(data: dict[str, Any], env: Mapping[str, str]) -> None:
+def _apply_env_overrides(
+    data: dict[str, Any],
+    env: Mapping[str, str],
+    *,
+    only_if_missing: bool = False,
+) -> None:
     """将契约环境变量覆盖到原始配置字典（不修改调用方数据以外的状态）。"""
+    for env_key, field in (
+        (ENV_DATABASE_URL, "database_url"),
+        (ENV_DB_SCHEMA, "db_schema"),
+    ):
+        value = env.get(env_key, "").strip()
+        if not value:
+            continue
+        section = data.get("server")
+        if section is None:
+            section = {}
+            data["server"] = section
+        if isinstance(section, dict):
+            if only_if_missing and field in section:
+                continue
+            section[field] = value
+
     trace_dir = env.get(ENV_TRACE_DIR, "").strip()
     if trace_dir:
         section = data.get("server")
@@ -315,7 +363,10 @@ def _apply_env_overrides(data: dict[str, Any], env: Mapping[str, str]) -> None:
             section = {}
             data["server"] = section
         if isinstance(section, dict):
-            section["trace_dir"] = trace_dir
+            if only_if_missing and "trace_dir" in section:
+                pass
+            else:
+                section["trace_dir"] = trace_dir
         else:
             # 交给 pydantic 报出原始类型错误（保持 extra="forbid" 语义）
             data["server"] = {"trace_dir": trace_dir, "_invalid": section}
@@ -327,6 +378,7 @@ def _apply_env_overrides(data: dict[str, Any], env: Mapping[str, str]) -> None:
             section = {}
             data["gateway"] = section
         if isinstance(section, dict):
-            section["base_url"] = gateway_url
+            if not (only_if_missing and "base_url" in section):
+                section["base_url"] = gateway_url
         else:
             data["gateway"] = {"base_url": gateway_url, "_invalid": section}

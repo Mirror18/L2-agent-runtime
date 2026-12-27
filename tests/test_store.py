@@ -1,31 +1,34 @@
-"""SQLite Store 测试：建表幂等、CRUD、排序/过滤/分页、外键约束。"""
+"""PostgreSQL Store 测试：schema 校验、CRUD、排序/过滤/分页、外键约束（全面异步）。"""
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 
+import asyncpg
 import pytest
 
-from agent_runtime.store.sqlite import Store, new_run_id
+from agent_runtime.store.postgres import Store, new_run_id
+from tests.conftest import TEST_DB_URL, TEST_SCHEMA
 
 
-def test_init_schema_is_idempotent(tmp_path: Path) -> None:
-    db = tmp_path / "nested" / "agent.db"
-    store = Store(db)
+@pytest.mark.asyncio
+async def test_schema_verification_and_idempotent_init() -> None:
+    store = Store(TEST_DB_URL, schema=TEST_SCHEMA)
     try:
-        store.init_schema()
-        store.init_schema()
-        tables = {
-            row[0]
-            for row in store._conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        }
+        await store.verify_schema()
+        await store.initialize()
+        await store.initialize()
+        pool = await store.connect()
+        async with pool.acquire() as conn:
+            tables = {
+                row["table_name"]
+                for row in await conn.fetch(
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema=$1",
+                    TEST_SCHEMA,
+                )
+            }
         assert {"runs", "turns", "tool_calls"} <= tables
-        journal = store._conn.execute("PRAGMA journal_mode").fetchone()[0]
-        assert str(journal).lower() == "wal"
     finally:
-        store.close()
+        await store.close()
 
 
 def test_new_run_id_format() -> None:
@@ -34,9 +37,10 @@ def test_new_run_id_format() -> None:
     assert len(run_id) == len("run_") + 16
 
 
-def test_create_and_finish_run(store: Store) -> None:
-    store.create_run("run_aaa", "tr_aaa", "task one", model="qwen3-0.6b")
-    run = store.get_run("run_aaa")
+@pytest.mark.asyncio
+async def test_create_and_finish_run(store: Store) -> None:
+    await store.create_run("run_aaa", "tr_aaa", "task one", model="qwen3-0.6b")
+    run = await store.get_run("run_aaa")
     assert run is not None
     assert run.status == "running"
     assert run.task == "task one"
@@ -44,7 +48,7 @@ def test_create_and_finish_run(store: Store) -> None:
     assert run.turns == 0
     assert run.finished_at is None
 
-    store.finish_run(
+    await store.finish_run(
         "run_aaa",
         status="ok",
         final_answer="42",
@@ -54,7 +58,7 @@ def test_create_and_finish_run(store: Store) -> None:
         output_tokens=20,
         latency_ms=123.5,
     )
-    done = store.get_run("run_aaa")
+    done = await store.get_run("run_aaa")
     assert done is not None
     assert done.status == "ok"
     assert done.final_answer == "42"
@@ -67,19 +71,22 @@ def test_create_and_finish_run(store: Store) -> None:
     assert done.finished_at is not None
 
 
-def test_finish_unknown_run_raises(store: Store) -> None:
+@pytest.mark.asyncio
+async def test_finish_unknown_run_raises(store: Store) -> None:
     with pytest.raises(KeyError):
-        store.finish_run("run_missing", status="ok")
+        await store.finish_run("run_missing", status="ok")
 
 
-def test_get_run_missing_returns_none(store: Store) -> None:
-    assert store.get_run("run_missing") is None
-    assert store.get_run_detail("run_missing") is None
+@pytest.mark.asyncio
+async def test_get_run_missing_returns_none(store: Store) -> None:
+    assert await store.get_run("run_missing") is None
+    assert await store.get_run_detail("run_missing") is None
 
 
-def test_turns_and_tool_calls_detail(store: Store) -> None:
-    store.create_run("run_bbb", "tr_bbb", "do math")
-    store.record_turn(
+@pytest.mark.asyncio
+async def test_turns_and_tool_calls_detail(store: Store) -> None:
+    await store.create_run("run_bbb", "tr_bbb", "do math")
+    await store.record_turn(
         "run_bbb",
         2,
         assistant_content="final",
@@ -89,7 +96,7 @@ def test_turns_and_tool_calls_detail(store: Store) -> None:
         output_tokens=5,
         latency_ms=20.0,
     )
-    store.record_turn(
+    await store.record_turn(
         "run_bbb",
         1,
         assistant_content=None,
@@ -99,7 +106,7 @@ def test_turns_and_tool_calls_detail(store: Store) -> None:
         output_tokens=3,
         latency_ms=10.0,
     )
-    store.record_tool_call(
+    await store.record_tool_call(
         "run_bbb",
         1,
         "call_1",
@@ -109,7 +116,7 @@ def test_turns_and_tool_calls_detail(store: Store) -> None:
         result_text="3",
         latency_ms=2.5,
     )
-    store.record_tool_call(
+    await store.record_tool_call(
         "run_bbb",
         1,
         "call_2",
@@ -121,7 +128,7 @@ def test_turns_and_tool_calls_detail(store: Store) -> None:
         denied=True,
         latency_ms=0.5,
     )
-    detail = store.get_run_detail("run_bbb")
+    detail = await store.get_run_detail("run_bbb")
     assert detail is not None
     assert [t.turn_index for t in detail.turns] == [1, 2]
     assert detail.turns[0].assistant_content is None
@@ -140,52 +147,53 @@ def test_turns_and_tool_calls_detail(store: Store) -> None:
     assert second.denied is True
 
 
-def test_list_runs_order_filter_and_pagination(store: Store) -> None:
-    store.create_run("run_1", "tr_1", "t1", status="ok", created_at="2026-12-26T00:00:01Z")
-    store.create_run("run_2", "tr_2", "t2", status="error", created_at="2026-12-26T00:00:03Z")
-    store.create_run("run_3", "tr_3", "t3", status="ok", created_at="2026-12-26T00:00:02Z")
+@pytest.mark.asyncio
+async def test_list_runs_order_filter_and_pagination(store: Store) -> None:
+    await store.create_run("run_1", "tr_1", "t1", status="ok", created_at="2026-12-26T00:00:01Z")
+    await store.create_run("run_2", "tr_2", "t2", status="error", created_at="2026-12-26T00:00:03Z")
+    await store.create_run("run_3", "tr_3", "t3", status="ok", created_at="2026-12-26T00:00:02Z")
 
-    runs, total = store.list_runs()
+    runs, total = await store.list_runs()
     assert total == 3
     assert [r.run_id for r in runs] == ["run_2", "run_3", "run_1"]
 
-    page, page_total = store.list_runs(limit=1, offset=1)
+    page, page_total = await store.list_runs(limit=1, offset=1)
     assert page_total == 3
     assert [r.run_id for r in page] == ["run_3"]
 
-    oks, ok_total = store.list_runs(status="ok")
+    oks, ok_total = await store.list_runs(status="ok")
     assert ok_total == 2
     assert [r.run_id for r in oks] == ["run_3", "run_1"]
 
 
-def test_list_runs_rejects_negative_paging(store: Store) -> None:
+@pytest.mark.asyncio
+async def test_list_runs_rejects_negative_paging(store: Store) -> None:
     with pytest.raises(ValueError):
-        store.list_runs(limit=-1)
+        await store.list_runs(limit=-1)
     with pytest.raises(ValueError):
-        store.list_runs(offset=-1)
+        await store.list_runs(offset=-1)
 
 
-def test_foreign_key_enforced(store: Store) -> None:
-    with pytest.raises(sqlite3.IntegrityError):
-        store.record_turn("run_missing", 1)
-    with pytest.raises(sqlite3.IntegrityError):
-        store.record_tool_call("run_missing", 1, "c", "s", "t", "{}")
+@pytest.mark.asyncio
+async def test_foreign_key_enforced(store: Store) -> None:
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        await store.record_turn("run_missing", 1)
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        await store.record_tool_call("run_missing", 1, "c", "s", "t", "{}")
 
 
-def test_reopen_persists_data(tmp_path: Path) -> None:
-    db = tmp_path / "agent.db"
-    first = Store(db)
-    first.init_schema()
-    first.create_run("run_persist", "tr_p", "persist me")
-    first.finish_run("run_persist", status="ok", final_answer="done")
-    first.close()
+@pytest.mark.asyncio
+async def test_reopen_persists_data() -> None:
+    first = Store(TEST_DB_URL, schema=TEST_SCHEMA)
+    await first.create_run("run_persist", "tr_p", "persist me")
+    await first.finish_run("run_persist", status="ok", final_answer="done")
+    await first.close()
 
-    second = Store(db)
-    second.init_schema()
+    second = Store(TEST_DB_URL, schema=TEST_SCHEMA)
     try:
-        run = second.get_run("run_persist")
+        run = await second.get_run("run_persist")
         assert run is not None
         assert run.final_answer == "done"
         assert run.status == "ok"
     finally:
-        second.close()
+        await second.close()

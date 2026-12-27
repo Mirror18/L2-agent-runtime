@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from agent_runtime.loop import RunRequest
 from agent_runtime.runner import RunService
-from agent_runtime.store.sqlite import RunDetail, RunRecord
+from agent_runtime.store.postgres import RunDetail, RunRecord
 
 router = APIRouter(prefix="/v1/runs", tags=["runs"])
 
@@ -149,7 +149,7 @@ async def get_run(
     service: RunService = Depends(get_service),
 ) -> dict[str, Any]:
     """按 run_id 查询运行详情（含 turns 与 tool_calls 明细）；不存在返回 404。"""
-    detail = service.get_run(run_id)
+    detail = await service.get_run(run_id)
     if detail is None:
         raise HTTPException(
             status_code=404,
@@ -170,7 +170,7 @@ async def list_runs(
     service: RunService = Depends(get_service),
 ) -> dict[str, Any]:
     """分页列出运行记录摘要，按 created_at DESC 排序。"""
-    records, total = service.list_runs(limit=limit, offset=offset, status=status)
+    records, total = await service.list_runs(limit=limit, offset=offset, status=status)
     return {
         "runs": [serialize_run_record(r) for r in records],
         "total": total,

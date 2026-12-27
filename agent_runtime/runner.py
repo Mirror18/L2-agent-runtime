@@ -29,7 +29,7 @@ from agent_runtime.loop import (
 )
 from agent_runtime.mcp.manager import MCPManager
 from agent_runtime.policy import ToolPolicy
-from agent_runtime.store.sqlite import Store, new_run_id, utc_now
+from agent_runtime.store.postgres import Store, new_run_id, utc_now
 from agent_runtime.trace import TraceWriter, new_trace_id
 
 logger = logging.getLogger(__name__)
@@ -126,9 +126,9 @@ class RunService:
     ) -> "RunService":
         """按配置构造真实依赖（SQLite / Trace / LLM 客户端 / MCPManager）。"""
         owns_store = store is None
-        actual_store = store or Store(config.server.db_path)
-        if owns_store:
-            actual_store.init_schema()
+        actual_store = store or Store(
+            config.server.database_url, schema=config.server.db_schema
+        )
         actual_trace = trace_writer or TraceWriter(config.server.trace_dir)
         actual_llm = llm or LLMClient(
             base_url=config.gateway.base_url,
@@ -143,13 +143,16 @@ class RunService:
             sandbox_cfg=config.sandbox,
             base_dir=config_base_dir(config),
         )
-        return cls(config, actual_store, actual_trace, actual_llm, actual_mcp)
+        service = cls(config, actual_store, actual_trace, actual_llm, actual_mcp)
+        service._owns_store = owns_store
+        return service
 
     async def aclose(self) -> None:
         """关闭 MCP 连接与 LLM HTTP 客户端（幂等）。"""
         for closer in (
             getattr(self.mcp_manager, "aclose", None),
             getattr(self.llm, "aclose", None),
+            getattr(self.store, "close", None) if getattr(self, "_owns_store", False) else None,
         ):
             if closer is None:
                 continue
@@ -186,7 +189,7 @@ class RunService:
         root_span_id = self.trace_writer.new_span_id()
         started_at = time.perf_counter()
 
-        self.store.create_run(run_id=run_id, trace_id=trace_id, task=task, model=model)
+        await self.store.create_run(run_id=run_id, trace_id=trace_id, task=task, model=model)
 
         loop_result: LoopResult | None = None
         fatal_error: str | None = None
@@ -220,7 +223,7 @@ class RunService:
             fatal_error = f"run 执行异常: {exc}"
 
         latency_ms = (time.perf_counter() - started_at) * 1000.0
-        return self._finalize(
+        return await self._finalize(
             run_id=run_id,
             trace_id=trace_id,
             root_span_id=root_span_id,
@@ -231,7 +234,7 @@ class RunService:
             fatal_error=fatal_error,
         )
 
-    def _finalize(
+    async def _finalize(
         self,
         *,
         run_id: str,
@@ -266,7 +269,7 @@ class RunService:
             denied = loop_result.denied_tool_calls
             unavailable = list(loop_result.unavailable_servers)
 
-        self.store.finish_run(
+        await self.store.finish_run(
             run_id,
             status=status,
             final_answer=final_answer,
@@ -348,7 +351,7 @@ class RunService:
     async def _on_tool(
         self, run_id: str, trace_id: str, root_span_id: str, info: ToolCallInfo
     ) -> None:
-        self.store.record_tool_call(
+        await self.store.record_tool_call(
             run_id=run_id,
             turn_index=info.turn_index,
             call_id=info.call_id,
@@ -379,7 +382,7 @@ class RunService:
         )
 
     async def _on_turn(self, run_id: str, info: TurnResult) -> None:
-        self.store.record_turn(
+        await self.store.record_turn(
             run_id=run_id,
             turn_index=info.turn_index,
             assistant_content=info.assistant_content,
@@ -390,15 +393,15 @@ class RunService:
             latency_ms=info.latency_ms,
         )
 
-    def get_run(self, run_id: str) -> Any:
+    async def get_run(self, run_id: str) -> Any:
         """查询一次运行的完整记录（run + turns + tool_calls），不存在返回 None。"""
-        return self.store.get_run_detail(run_id)
+        return await self.store.get_run_detail(run_id)
 
-    def list_runs(
+    async def list_runs(
         self,
         limit: int = 50,
         offset: int = 0,
         status: str | None = None,
     ) -> tuple[list[Any], int]:
         """按 created_at DESC 列出运行记录，返回 (records, total)。"""
-        return self.store.list_runs(limit=limit, offset=offset, status=status)
+        return await self.store.list_runs(limit=limit, offset=offset, status=status)

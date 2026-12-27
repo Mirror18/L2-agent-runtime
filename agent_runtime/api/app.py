@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from agent_runtime.api import runs
 from agent_runtime.config import AppConfig
 from agent_runtime.runner import RunService
-from agent_runtime.store.sqlite import Store
+from agent_runtime.store.postgres import Store
 
 
 @asynccontextmanager

@@ -10,6 +10,7 @@ from agent_runtime import cli
 from agent_runtime.cli import main
 
 
+from tests.conftest import TEST_DB_URL, TEST_SCHEMA
 def test_check_ok_with_gateway_key(
     config_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -23,7 +24,8 @@ def test_check_ok_with_gateway_key(
     assert out["gateway_key_set"] is True
     assert out["errors"] == []
     assert out["warnings"] == []
-    assert Path(out["db_path"]).is_file()
+    assert out["database_url"] == TEST_DB_URL
+    assert out["db_schema"] == TEST_SCHEMA
 
 
 def test_check_missing_key_warns(
@@ -63,7 +65,7 @@ def test_check_docker_unavailable_for_sandbox_server(
 ) -> None:
     cfg = tmp_path / "sandbox.toml"
     cfg.write_text(
-        f'[server]\ndb_path = "{tmp_path / "a.db"}"\ntrace_dir = "{tmp_path / "traces"}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{tmp_path / "traces"}"\n'
         '[[mcp_servers]]\nname = "calc"\ntransport = "stdio"\ncommand = "python"\n'
         "sandbox = true\n",
         encoding="utf-8",
@@ -89,7 +91,8 @@ def test_check_still_runs_without_config(
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "ok"
     assert out["config"] == "(defaults)"
-    assert Path(out["db_path"]).is_file()
+    assert out["database_url"] == TEST_DB_URL
+    assert out["db_schema"] == TEST_SCHEMA
 
 def test_run_prints_answer_and_records_json(
     tmp_path: Path,
@@ -106,7 +109,7 @@ def test_run_prints_answer_and_records_json(
     calc_path = str(Path(cli.__file__).resolve().parents[1] / "examples" / "mcp" / "calc_server.py")
     cfg = tmp_path / "run.toml"
     cfg.write_text(
-        f'[server]\ndb_path = "{tmp_path / "agent.db"}"\ntrace_dir = "{tmp_path / "traces"}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{tmp_path / "traces"}"\n'
         "[agent]\nuse_stream = false\n"
         "[[mcp_servers]]\n"
         'name = "calc"\ntransport = "stdio"\n'
@@ -206,45 +209,50 @@ def test_runs_list_and_show_detail(
     config_file: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`agent runs list` 与 `agent runs show` 文本与 --json 格式。"""
-    from agent_runtime.config import AppConfig
-    from agent_runtime.store.sqlite import Store
+    import asyncio
 
-    cfg = AppConfig.load(config_file)
-    store = Store(cfg.server.db_path)
-    store.init_schema()
+    from agent_runtime.store.postgres import Store
+
     run_id = "run_cli_test_12345"
-    store.create_run(run_id, "tr_cli_test", "测试 CLI 运行记录", model="qwen3-0.6b")
-    store.record_turn(
-        run_id,
-        turn_index=1,
-        assistant_content="思考中",
-        tool_call_count=1,
-        finish_reason="tool_calls",
-        input_tokens=20,
-        output_tokens=10,
-        latency_ms=150.0,
-    )
-    store.record_tool_call(
-        run_id,
-        turn_index=1,
-        call_id="call_001",
-        server="calc",
-        tool="add",
-        arguments_json='{"a": 1, "b": 2}',
-        result_text="3",
-        latency_ms=12.0,
-    )
-    store.finish_run(
-        run_id,
-        status="ok",
-        final_answer="结果为 3",
-        turns=1,
-        tool_calls_count=1,
-        input_tokens=20,
-        output_tokens=10,
-        latency_ms=200.0,
-    )
-    store.close()
+
+    async def _seed() -> None:
+        store = Store(TEST_DB_URL, schema=TEST_SCHEMA)
+        try:
+            await store.create_run(run_id, "tr_cli_test", "测试 CLI 运行记录", model="qwen3-0.6b")
+            await store.record_turn(
+                run_id,
+                turn_index=1,
+                assistant_content="思考中",
+                tool_call_count=1,
+                finish_reason="tool_calls",
+                input_tokens=20,
+                output_tokens=10,
+                latency_ms=150.0,
+            )
+            await store.record_tool_call(
+                run_id,
+                turn_index=1,
+                call_id="call_001",
+                server="calc",
+                tool="add",
+                arguments_json='{"a": 1, "b": 2}',
+                result_text="3",
+                latency_ms=12.0,
+            )
+            await store.finish_run(
+                run_id,
+                status="ok",
+                final_answer="结果为 3",
+                turns=1,
+                tool_calls_count=1,
+                input_tokens=20,
+                output_tokens=10,
+                latency_ms=200.0,
+            )
+        finally:
+            await store.close()
+
+    asyncio.run(_seed())
 
     # 1. runs list
     rc_list = main(["runs", "list", "--config", str(config_file)])

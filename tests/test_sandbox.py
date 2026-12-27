@@ -37,6 +37,7 @@ PROBE_SERVER = REPO_ROOT / "examples" / "mcp" / "sandbox_probe_server.py"
 SANDBOX_IMAGE = "python:3.12-slim"
 
 
+from tests.conftest import TEST_DB_URL, TEST_SCHEMA
 def _docker_ready() -> bool:
     if not sandbox_mod.docker_available():
         return False
@@ -468,13 +469,13 @@ async def test_runner_end_to_end_with_sandboxed_calc(tmp_path: Path) -> None:
     from agent_runtime.config import AppConfig
     from agent_runtime.loop import RunRequest
     from agent_runtime.runner import RunService
-    from agent_runtime.store.sqlite import Store
+    from agent_runtime.store.postgres import Store
     from agent_runtime.trace import TraceWriter
     from tests.stubs.llm import StubLLM, make_response, make_tool_call
 
     cfg_path = tmp_path / "agent.toml"
     cfg_path.write_text(
-        f'[server]\ndb_path = "{tmp_path / "agent.db"}"\ntrace_dir = "{tmp_path / "traces"}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{tmp_path / "traces"}"\n'
         "[agent]\nuse_stream = false\n",
         encoding="utf-8",
     )
@@ -482,8 +483,7 @@ async def test_runner_end_to_end_with_sandboxed_calc(tmp_path: Path) -> None:
     config.mcp_servers = [
         _sandbox_server("calc-sb", CALC_SERVER, "/opt/mcp/calc_server.py")
     ]
-    store = Store(config.server.db_path)
-    store.init_schema()
+    store = Store(TEST_DB_URL, schema=TEST_SCHEMA)
     service = RunService.from_config(
         config,
         store=store,
@@ -509,11 +509,11 @@ async def test_runner_end_to_end_with_sandboxed_calc(tmp_path: Path) -> None:
             ("calc-sb", "add", "19"),
             ("calc-sb", "multiply", "84"),
         ]
-        detail = service.get_run(result.run_id)
+        detail = await service.get_run(result.run_id)
         assert detail is not None and len(detail.tool_calls) == 2
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
     assert list_sandbox_containers() == []
 
 
@@ -620,7 +620,7 @@ def test_check_reports_docker_ok_and_leftovers(
 ) -> None:
     cfg = tmp_path / "sandbox.toml"
     cfg.write_text(
-        f'[server]\ndb_path = "{tmp_path / "a.db"}"\ntrace_dir = "{tmp_path / "traces"}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{tmp_path / "traces"}"\n'
         '[[mcp_servers]]\nname = "calc"\ntransport = "stdio"\ncommand = "python"\n'
         f'args = ["/opt/mcp/calc_server.py"]\nsandbox = true\n'
         f'mounts = ["{CALC_SERVER}:/opt/mcp/calc_server.py:ro"]\n',
@@ -648,7 +648,7 @@ def test_check_reports_invalid_mount_path(
 ) -> None:
     cfg = tmp_path / "sandbox-badmount.toml"
     cfg.write_text(
-        f'[server]\ndb_path = "{tmp_path / "a.db"}"\ntrace_dir = "{tmp_path / "traces"}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{tmp_path / "traces"}"\n'
         '[[mcp_servers]]\nname = "calc"\ntransport = "stdio"\ncommand = "python"\n'
         'sandbox = true\nmounts = ["missing.py:/opt/mcp/calc_server.py:ro"]\n',
         encoding="utf-8",
@@ -679,7 +679,7 @@ def test_cli_agent_run_with_sandbox_relative_mount(
     )
     cfg = tmp_path / "agent.toml"
     cfg.write_text(
-        f'[server]\ndb_path = "{tmp_path / "agent.db"}"\ntrace_dir = "{tmp_path / "traces"}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{tmp_path / "traces"}"\n'
         "[agent]\nuse_stream = false\n"
         "[[mcp_servers]]\n"
         'name = "calc-sb"\ntransport = "stdio"\ncommand = "python"\n'
@@ -713,7 +713,7 @@ def test_check_detects_real_docker_daemon(
 ) -> None:
     cfg = tmp_path / "sandbox-real.toml"
     cfg.write_text(
-        f'[server]\ndb_path = "{tmp_path / "a.db"}"\ntrace_dir = "{tmp_path / "traces"}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{tmp_path / "traces"}"\n'
         '[[mcp_servers]]\nname = "calc"\ntransport = "stdio"\ncommand = "python"\n'
         'args = ["/opt/mcp/calc_server.py"]\nsandbox = true\n'
         f'mounts = ["{CALC_SERVER}:/opt/mcp/calc_server.py:ro"]\n',

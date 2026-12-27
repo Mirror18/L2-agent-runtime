@@ -1,7 +1,7 @@
 """RunService 集成测试：真实 stdio MCP（calc_server）+ stub LLM，落库/Trace/deny/压缩/锁。
 
 使用真实 `MCPManager` + `examples/mcp/calc_server.py` 子进程，验证编排层
-（锁、事件 → Trace/SQLite、RunResult）与 BOUNDARY 的 P3 验收点。
+（锁、事件 → Trace/PostgreSQL、RunResult）与 BOUNDARY 的 P3 验收点。
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from agent_runtime.llm import LLMError
 from agent_runtime.loop import RunRequest
 from agent_runtime.mcp.manager import MCPManager
 from agent_runtime.runner import RunService
-from agent_runtime.store.sqlite import Store
+from agent_runtime.store.postgres import Store
 from agent_runtime.trace import TraceWriter
 from tests.stubs.llm import StubLLM, make_response, make_tool_call
 
@@ -24,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CALC_SERVER = str(REPO_ROOT / "examples" / "mcp" / "calc_server.py")
 
 
+from tests.conftest import TEST_DB_URL, TEST_SCHEMA
 def _config(tmp_path: Path, **agent_overrides: object) -> AppConfig:
     agent: dict[str, object] = {
         "model": "qwen3-0.6b",
@@ -34,7 +35,8 @@ def _config(tmp_path: Path, **agent_overrides: object) -> AppConfig:
     return AppConfig.model_validate(
         {
             "server": {
-                "db_path": str(tmp_path / "agent.db"),
+                "database_url": TEST_DB_URL,
+                "db_schema": TEST_SCHEMA,
                 "trace_dir": str(tmp_path / "traces"),
             },
             "agent": agent,
@@ -59,8 +61,7 @@ def _service(
     store: Store | None = None,
     trace: TraceWriter | None = None,
 ) -> tuple[RunService, Store, TraceWriter]:
-    actual_store = store or Store(config.server.db_path)
-    actual_store.init_schema()
+    actual_store = store or Store(TEST_DB_URL, schema=TEST_SCHEMA)
     actual_trace = trace or TraceWriter(config.server.trace_dir)
     manager = MCPManager(
         config.mcp_servers,
@@ -120,8 +121,8 @@ async def test_runner_end_to_end_with_two_real_mcp_tools(tmp_path: Path) -> None
         assert result.run_id.startswith("run_") and len(result.run_id) == 20
         assert result.trace_id.startswith("tr_") and len(result.trace_id) == 19
 
-        # SQLite：runs / turns / tool_calls 都有行且字段正确
-        detail = store.get_run_detail(result.run_id)
+        # PostgreSQL：runs / turns / tool_calls 都有行且字段正确
+        detail = await store.get_run_detail(result.run_id)
         assert detail is not None
         run = detail.run
         assert run.status == "ok"
@@ -171,7 +172,7 @@ async def test_runner_end_to_end_with_two_real_mcp_tools(tmp_path: Path) -> None
         assert all(call["trace_id"] == result.trace_id for call in llm.calls)
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -199,7 +200,7 @@ async def test_runner_denied_tool_agent_continues_and_records_denied(tmp_path: P
         assert result.tool_calls[0]["is_error"] is True
         assert "[tool denied]" in result.tool_calls[0]["result"]
 
-        detail = store.get_run_detail(result.run_id)
+        detail = await store.get_run_detail(result.run_id)
         assert detail is not None
         assert len(detail.tool_calls) == 1
         assert detail.tool_calls[0].denied is True
@@ -220,11 +221,11 @@ async def test_runner_denied_tool_agent_continues_and_records_denied(tmp_path: P
         assert root["attrs"]["denied_tool_calls"] == 1
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
-async def test_runner_max_turns_status_and_sqlite(tmp_path: Path) -> None:
+async def test_runner_max_turns_status_and_postgres(tmp_path: Path) -> None:
     config = _config(tmp_path, max_turns=2)
     llm = StubLLM(
         [
@@ -244,7 +245,7 @@ async def test_runner_max_turns_status_and_sqlite(tmp_path: Path) -> None:
         assert result.turns == 2
         assert len(result.tool_calls) == 2
         assert result.final_answer is None  # 最后一轮 assistant content 为 None
-        detail = store.get_run_detail(result.run_id)
+        detail = await store.get_run_detail(result.run_id)
         assert detail is not None and detail.run.status == "max_turns"
         root = next(e for e in _read_trace(trace) if e["kind"] == "agent_run")
         assert root["status"] == "error"  # max_turns 在 Trace 记为 error，attrs.status 为 max_turns
@@ -252,7 +253,7 @@ async def test_runner_max_turns_status_and_sqlite(tmp_path: Path) -> None:
         assert root["error"] is not None
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -267,7 +268,7 @@ async def test_runner_llm_failure_marks_run_error_and_traces(tmp_path: Path) -> 
         assert result.error is not None and "503" in result.error
         assert result.final_answer is None
         assert result.turns == 0
-        detail = store.get_run_detail(result.run_id)
+        detail = await store.get_run_detail(result.run_id)
         assert detail is not None
         assert detail.run.status == "error"
         assert "503" in (detail.run.error or "")
@@ -279,7 +280,7 @@ async def test_runner_llm_failure_marks_run_error_and_traces(tmp_path: Path) -> 
         assert root["status"] == "error"
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -316,13 +317,13 @@ async def test_runner_records_compaction_and_completes_on_long_context(tmp_path:
         for call in llm.calls:
             assert validate_message_pairing(call["messages"]) == []
             assert call["messages"][0]["role"] == "system"
-        detail = store.get_run_detail(result.run_id)
+        detail = await store.get_run_detail(result.run_id)
         assert detail is not None and detail.run.status == "ok"
         root = next(e for e in _read_trace(trace) if e["kind"] == "agent_run")
         assert root["attrs"]["compactions"] >= 1
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -332,11 +333,11 @@ async def test_runner_rejects_empty_task(tmp_path: Path) -> None:
     try:
         with pytest.raises(ValueError):
             await service.run(RunRequest(task="   "))
-        records, total = store.list_runs()
+        records, total = await store.list_runs()
         assert records == [] and total == 0
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -344,7 +345,8 @@ async def test_runner_mcp_unavailable_server_degrades(tmp_path: Path) -> None:
     config = AppConfig.model_validate(
         {
             "server": {
-                "db_path": str(tmp_path / "agent.db"),
+                "database_url": TEST_DB_URL,
+                "db_schema": TEST_SCHEMA,
                 "trace_dir": str(tmp_path / "traces"),
             },
             "agent": {"use_stream": False, "context_window_tokens": 100000},
@@ -367,7 +369,7 @@ async def test_runner_mcp_unavailable_server_degrades(tmp_path: Path) -> None:
         assert root["attrs"]["unavailable_servers"] == ["broken"]
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -384,13 +386,13 @@ async def test_runner_serializes_concurrent_runs_with_lock(tmp_path: Path) -> No
         )
         assert [r.status for r in results] == ["ok", "ok"]
         assert results[0].run_id != results[1].run_id
-        records, total = store.list_runs()
+        records, total = await store.list_runs()
         assert total == 2
         # 串行执行：第二个请求在第一个结束后才开始（StubLLM 调用顺序与任务顺序一致）
         assert len(llm.calls) == 2
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -402,11 +404,11 @@ async def test_runner_preserves_request_trace_id(tmp_path: Path) -> None:
         result = await service.run(RunRequest(task="带 trace", trace_id="tr_fixed_1234567890"))
         assert result.trace_id == "tr_fixed_1234567890"
         assert llm.calls[0]["trace_id"] == "tr_fixed_1234567890"
-        detail = store.get_run_detail(result.run_id)
+        detail = await store.get_run_detail(result.run_id)
         assert detail is not None and detail.run.trace_id == "tr_fixed_1234567890"
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -428,7 +430,7 @@ async def test_runner_react_text_protocol_end_to_end(tmp_path: Path) -> None:
         assert result.tool_calls[0]["tool"] == "multiply"
         assert result.tool_calls[0]["result"] == "72"
         assert llm.calls[0]["tools"] is None
-        detail = store.get_run_detail(result.run_id)
+        detail = await store.get_run_detail(result.run_id)
         assert detail is not None
         assert detail.run.status == "ok"
         assert len(detail.tool_calls) == 1
@@ -438,7 +440,7 @@ async def test_runner_react_text_protocol_end_to_end(tmp_path: Path) -> None:
         assert any(e["kind"] == "tool" and e["name"] == "calc.multiply" for e in _read_trace(trace))
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -460,7 +462,7 @@ async def test_runner_unknown_model_tool_call_becomes_tool_error(tmp_path: Path)
         assert result.status == "ok"
         assert result.tool_calls[0]["is_error"] is True
         assert "Unknown tool" in result.tool_calls[0]["result"]
-        detail = store.get_run_detail(result.run_id)
+        detail = await store.get_run_detail(result.run_id)
         assert detail is not None
         assert len(detail.tool_calls) == 1
         assert detail.tool_calls[0].is_error is True
@@ -468,7 +470,7 @@ async def test_runner_unknown_model_tool_call_becomes_tool_error(tmp_path: Path)
         assert tool_events[0]["status"] == "error"
     finally:
         await service.aclose()
-        store.close()
+        await store.close()
 
 @pytest.mark.asyncio
 async def test_runner_propagates_parent_span_id(tmp_path: Path) -> None:
@@ -488,4 +490,4 @@ async def test_runner_propagates_parent_span_id(tmp_path: Path) -> None:
         assert result.status == "ok"
     finally:
         await service.aclose()
-        store.close()
+        await store.close()

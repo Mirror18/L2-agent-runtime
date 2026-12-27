@@ -216,3 +216,15 @@ def test_gateway_api_key_lookup() -> None:
     cfg = AppConfig()
     assert cfg.gateway_api_key({"AICODING_GATEWAY_KEY": "secret"}) == "secret"
     assert cfg.gateway_api_key({}) is None
+
+
+def test_dotenv_file_provides_local_fallback() -> None:
+    """层根目录 .env 存在并包含数据库/网关/Trace 默认兜底配置。"""
+    from agent_runtime.config import _dotenv_values
+
+    env_file = Path(__file__).resolve().parents[1] / ".env"
+    assert env_file.is_file()
+    values = _dotenv_values()
+    assert values["AICODING_L2_DATABASE_URL"].startswith(("postgresql://", "postgres://"))
+    assert values["AICODING_L2_DB_SCHEMA"] == "l2"
+    assert values["AICODING_GATEWAY_URL"].startswith("http://")

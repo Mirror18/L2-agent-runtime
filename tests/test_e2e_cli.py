@@ -2,10 +2,11 @@
 
 覆盖 BOUNDARY 的「`agent run "<task>"` 一条命令跑通（stub 网关）」验收：
 真实 `LLMClient`（httpx）→ 本地 stub OpenAI 兼容网关；真实 `mcp` SDK stdio 子进程 → calc_server.py；
-SQLite / Trace 落盘；`X-Trace-Id` 透传到网关。
+PostgreSQL / Trace 落盘；`X-Trace-Id` 透传到网关。
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,13 +15,16 @@ from pathlib import Path
 import pytest
 
 from agent_runtime import cli
-from agent_runtime.store.sqlite import Store
+from agent_runtime.store.postgres import Store
 from agent_runtime.trace import TraceWriter
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+pytestmark = pytest.mark.e2e
 CALC_SERVER = str(REPO_ROOT / "examples" / "mcp" / "calc_server.py")
 
 
+from tests.conftest import TEST_DB_URL, TEST_SCHEMA
 class _StubGateway:
     """最小 OpenAI 兼容网关：第 1 次返回 tool_calls，第 2 次返回最终答案。"""
 
@@ -124,11 +128,10 @@ def test_agent_run_cli_end_to_end_with_real_http_and_mcp(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    db_path = tmp_path / "agent.db"
     trace_dir = tmp_path / "traces"
     cfg = tmp_path / "agent.toml"
     cfg.write_text(
-        f'[server]\ndb_path = "{db_path}"\ntrace_dir = "{trace_dir}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{trace_dir}"\n'
         "[agent]\nuse_stream = false\n"
         "[gateway]\n"
         f'base_url = "{stub_gateway.base_url}"\n'
@@ -161,25 +164,28 @@ def test_agent_run_cli_end_to_end_with_real_http_and_mcp(
     assert second_messages[-1]["role"] == "tool"
     assert second_messages[-1]["content"] == "84"
 
-    # SQLite 落盘：run + 2 turns + 1 tool_call
-    store = Store(db_path)
-    try:
-        records, total = store.list_runs()
-        assert total == 1
-        run = records[0]
-        assert run.status == "ok"
-        assert run.final_answer == "12 与 7 的积是 84。"
-        assert run.turns == 2
-        assert run.tool_calls_count == 1
-        assert run.input_tokens == 100 and run.output_tokens == 20
-        detail = store.get_run_detail(run.run_id)
-        assert detail is not None
-        assert len(detail.turns) == 2
-        assert len(detail.tool_calls) == 1
-        assert detail.tool_calls[0].tool == "multiply"
-        assert detail.tool_calls[0].result_text == "84"
-    finally:
-        store.close()
+    # PostgreSQL 落盘：run + 2 turns + 1 tool_call
+    async def _check_db() -> None:
+        store = Store(TEST_DB_URL, schema=TEST_SCHEMA)
+        try:
+            records, total = await store.list_runs()
+            assert total == 1
+            run = records[0]
+            assert run.status == "ok"
+            assert run.final_answer == "12 与 7 的积是 84。"
+            assert run.turns == 2
+            assert run.tool_calls_count == 1
+            assert run.input_tokens == 100 and run.output_tokens == 20
+            detail = await store.get_run_detail(run.run_id)
+            assert detail is not None
+            assert len(detail.turns) == 2
+            assert len(detail.tool_calls) == 1
+            assert detail.tool_calls[0].tool == "multiply"
+            assert detail.tool_calls[0].result_text == "84"
+        finally:
+            await store.close()
+
+    asyncio.run(_check_db())
 
     # Trace：agent_run 根 + 2 llm + 1 tool，同一 trace_id，X-Trace-Id 与之一致
     writer = TraceWriter(trace_dir)
@@ -208,7 +214,7 @@ def test_agent_run_cli_deny_flow_end_to_end(
     """`--deny calc.multiply`：deny 工具被拒但 run 仍完成（模型收到 [tool denied]）。"""
     cfg = tmp_path / "agent.toml"
     cfg.write_text(
-        f'[server]\ndb_path = "{tmp_path / "agent.db"}"\ntrace_dir = "{tmp_path / "traces"}"\n'
+        f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{tmp_path / "traces"}"\n'
         "[agent]\nuse_stream = false\n"
         "[gateway]\n"
         f'base_url = "{stub_gateway.base_url}"\n'
@@ -229,15 +235,19 @@ def test_agent_run_cli_deny_flow_end_to_end(
     second_messages = stub_gateway.requests[1]["messages"]
     assert "[tool denied]" in second_messages[-1]["content"]
 
-    store = Store(tmp_path / "agent.db")
-    try:
-        detail = store.get_run_detail(store.list_runs()[0][0].run_id)
-        assert detail is not None
-        assert detail.run.status == "ok"
-        assert detail.tool_calls[0].denied is True
-        assert detail.tool_calls[0].is_error is True
-    finally:
-        store.close()
+    async def _check_db() -> None:
+        store = Store(TEST_DB_URL, schema=TEST_SCHEMA)
+        try:
+            records, _ = await store.list_runs()
+            detail = await store.get_run_detail(records[0].run_id)
+            assert detail is not None
+            assert detail.run.status == "ok"
+            assert detail.tool_calls[0].denied is True
+            assert detail.tool_calls[0].is_error is True
+        finally:
+            await store.close()
+
+    asyncio.run(_check_db())
 
 
 def test_agent_run_cli_react_text_protocol_end_to_end(
@@ -282,11 +292,10 @@ def test_agent_run_cli_react_text_protocol_end_to_end(
     )
     gateway.start()
     try:
-        db_path = tmp_path / "agent.db"
         trace_dir = tmp_path / "traces"
         cfg = tmp_path / "agent.toml"
         cfg.write_text(
-            f'[server]\ndb_path = "{db_path}"\ntrace_dir = "{trace_dir}"\n'
+            f'[server]\ndatabase_url = "{TEST_DB_URL}"\ndb_schema = "{TEST_SCHEMA}"\ntrace_dir = "{trace_dir}"\n'
             "[agent]\nuse_stream = false\ntool_protocol = \"react_text\"\n"
             "[gateway]\n"
             f'base_url = "{gateway.base_url}"\n'
@@ -306,15 +315,18 @@ def test_agent_run_cli_react_text_protocol_end_to_end(
         assert "9*8 的计算结果是 72。" in captured.out
         assert "tool calc.multiply" in captured.err
 
-        store = Store(db_path)
-        try:
-            records, total = store.list_runs()
-            assert total == 1
-            assert records[0].status == "ok"
-            assert records[0].turns == 2
-            assert records[0].tool_calls_count == 1
-        finally:
-            store.close()
+        async def _check_db() -> None:
+            store = Store(TEST_DB_URL, schema=TEST_SCHEMA)
+            try:
+                records, total = await store.list_runs()
+                assert total == 1
+                assert records[0].status == "ok"
+                assert records[0].turns == 2
+                assert records[0].tool_calls_count == 1
+            finally:
+                await store.close()
+
+        asyncio.run(_check_db())
 
         writer = TraceWriter(trace_dir)
         events = [json.loads(line) for line in writer.path.read_text(encoding="utf-8").splitlines()]

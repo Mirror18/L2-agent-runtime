@@ -5,8 +5,9 @@
 [server]
 host = "127.0.0.1"
 port = 8200
-# 运行记录（SQLite）
-db_path = "data/agent.db"
+# 运行记录（PostgreSQL；schema 由 Flyway 迁移管理）
+database_url = "postgresql://aicoding:aicoding@127.0.0.1:55432/aicoding"
+db_schema = "l2"
 # Trace JSONL 目录（可用环境变量 AICODING_TRACE_DIR 覆盖）
 trace_dir = "./traces"
 
