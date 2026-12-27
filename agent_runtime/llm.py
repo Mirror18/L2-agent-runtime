@@ -122,7 +122,9 @@ class LLMClient:
         if self._external_client is None and self._client is not None and not self._client.is_closed:
             await self._client.aclose()
 
-    def _build_headers(self, trace_id: str | None = None) -> dict[str, str]:
+    def _build_headers(
+        self, trace_id: str | None = None, parent_span_id: str | None = None
+    ) -> dict[str, str]:
         headers: dict[str, str] = {
             "Content-Type": "application/json",
             "Accept": "application/json",
@@ -131,6 +133,8 @@ class LLMClient:
             headers["Authorization"] = f"Bearer {self.api_key}"
         if trace_id:
             headers["X-Trace-Id"] = trace_id
+        if parent_span_id:
+            headers["X-Parent-Span-Id"] = parent_span_id
         return headers
 
     async def chat_completion(
@@ -142,6 +146,7 @@ class LLMClient:
         temperature: float | None = None,
         stream: bool = False,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
         timeout_s: float | None = None,
     ) -> ChatCompletionResponse:
         """发起 Chat Completion 请求，支持非流式与 SSE 流式自动聚合。
@@ -177,7 +182,7 @@ class LLMClient:
         if temperature is not None:
             payload["temperature"] = temperature
 
-        headers = self._build_headers(trace_id=trace_id)
+        headers = self._build_headers(trace_id=trace_id, parent_span_id=parent_span_id)
         req_timeout = timeout_s if timeout_s is not None else self.timeout_s
         client = await self._get_client()
 

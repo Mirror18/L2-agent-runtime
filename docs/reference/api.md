@@ -23,7 +23,8 @@
 | `tools_allow` | list[str] \| null | `null` | 请求级工具白名单规则，替换默认 allow |
 | `tools_deny` | list[str] \| null | `null` | 请求级工具黑名单规则，替换默认 deny（deny 优先） |
 | `max_turns` | int \| null | `null` | 最大轮数（≥1），覆盖 `[agent].max_turns` |
-| `trace_id` | str \| null | `null` | 外部传入的 trace_id，缺省生成 `tr_<16hex>` |
+| `trace_id` | str \| null | `null` | 外部传入的 trace_id；请求体未提供时回落请求头 `X-Trace-Id`；仍缺省则生成 `tr_<16hex>` |
+| `parent_span_id` | str \| null | `null` | 父 span ID；请求体未提供时回落请求头 `X-Parent-Span-Id`，写入 `agent_run` 事件 `parent_id` |
 
 权限规则语法：`*` / `server.*` / `server.tool`。
 

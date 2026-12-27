@@ -34,6 +34,7 @@ class CreateRunRequest(BaseModel):
     tools_deny: list[str] | None = Field(default=None, description="工具黑名单规则")
     max_turns: int | None = Field(default=None, ge=1, description="最大轮数（>=1）")
     trace_id: str | None = Field(default=None, description="可选外部传入的 trace_id")
+    parent_span_id: str | None = Field(default=None, description="可选父 span ID（缺省回落 X-Parent-Span-Id）")
 
     @field_validator("task")
     @classmethod
@@ -120,16 +121,23 @@ def serialize_run_detail(detail: RunDetail) -> dict[str, Any]:
 @router.post("", status_code=200)
 async def create_run(
     req: CreateRunRequest,
+    request: Request,
     service: RunService = Depends(get_service),
 ) -> dict[str, Any]:
-    """触发一次 Agent run，同步执行并返回结果。"""
+    """触发一次 Agent run，同步执行并返回结果。
+
+    trace_id 优先取请求体；未提供时回落请求头 `X-Trace-Id`（层间契约：贯穿整条调用链）。
+    """
+    trace_id = req.trace_id or request.headers.get("x-trace-id")
+    parent_span_id = req.parent_span_id or request.headers.get("x-parent-span-id")
     run_req = RunRequest(
         task=req.task,
         model=req.model,
         tools_allow=req.tools_allow,
         tools_deny=req.tools_deny,
         max_turns=req.max_turns,
-        trace_id=req.trace_id,
+        trace_id=trace_id,
+        parent_span_id=parent_span_id,
     )
     result = await service.run(run_req)
     return result.to_dict()

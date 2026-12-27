@@ -166,6 +166,15 @@ def test_create_run_custom_trace_id(tmp_path: Path) -> None:
         assert resp.status_code == 200
         assert resp.json()["trace_id"] == custom_trace
 
+        # 请求体未提供时，沿用请求头 X-Trace-Id（层间契约）
+        resp_header = client.post(
+            "/v1/runs",
+            json={"task": "仅请求头携带 trace_id"},
+            headers={"X-Trace-Id": "tr_header_trace_8888"},
+        )
+        assert resp_header.status_code == 200
+        assert resp_header.json()["trace_id"] == "tr_header_trace_8888"
+
 
 def test_create_run_validation_errors(tmp_path: Path) -> None:
     """POST /v1/runs 参数校验失败返回 422。"""

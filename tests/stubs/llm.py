@@ -72,6 +72,7 @@ class StubLLM:
         temperature: float | None = None,
         stream: bool = False,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
         timeout_s: float | None = None,
     ) -> ChatCompletionResponse:
         """模拟 OpenAI 兼容调用；按脚本返回或抛出 LLMError。"""
@@ -82,6 +83,7 @@ class StubLLM:
             "tool_choice": tool_choice,
             "stream": stream,
             "trace_id": trace_id,
+            "parent_span_id": parent_span_id,
             "timeout_s": timeout_s,
         }
         is_summary = bool(

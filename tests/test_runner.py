@@ -469,3 +469,23 @@ async def test_runner_unknown_model_tool_call_becomes_tool_error(tmp_path: Path)
     finally:
         await service.aclose()
         store.close()
+
+@pytest.mark.asyncio
+async def test_runner_propagates_parent_span_id(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    llm = StubLLM([make_response(content="ok", finish_reason="stop")])
+    service, store, trace = _service(config, llm)
+    try:
+        result = await service.run(
+            RunRequest(task="带父 span", trace_id="tr_parent_span_1", parent_span_id="sp_upstream")
+        )
+        events = _read_trace(trace)
+        root = next(e for e in events if e["kind"] == "agent_run")
+        assert root["parent_id"] == "sp_upstream"
+        llm_ev = next(e for e in events if e["kind"] == "llm")
+        assert llm_ev["parent_id"] == root["span_id"]
+        assert llm.calls[0]["parent_span_id"] == llm_ev["span_id"]
+        assert result.status == "ok"
+    finally:
+        await service.aclose()
+        store.close()

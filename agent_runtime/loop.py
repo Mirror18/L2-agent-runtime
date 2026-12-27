@@ -19,6 +19,7 @@ from agent_runtime.config import AgentConfig
 from agent_runtime.context import compact_messages, needs_compaction
 from agent_runtime.llm import LLMError
 from agent_runtime.policy import ToolPolicy
+from agent_runtime.trace import new_span_id
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ class RunRequest:
     tools_deny: list[str] | None = None
     max_turns: int | None = None
     trace_id: str | None = None
+    parent_span_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -68,6 +70,7 @@ class LlmTurnInfo:
     stream: bool
     status: str = "ok"
     error: str | None = None
+    span_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -462,6 +465,7 @@ async def run_loop(
 
         # 2) 调用模型
         start = time.perf_counter()
+        llm_span_id = new_span_id()
         try:
             response = await llm.chat_completion(
                 messages=messages,
@@ -469,6 +473,7 @@ async def run_loop(
                 tools=openai_tools if protocol == "native" and openai_tools else None,
                 stream=cfg.use_stream if protocol == "native" else False,
                 trace_id=trace_id,
+                parent_span_id=llm_span_id,
                 timeout_s=cfg.llm_timeout_s,
             )
         except LLMError as exc:
@@ -478,6 +483,7 @@ async def run_loop(
                 callbacks.on_llm,
                 LlmTurnInfo(
                     turn_index=turn_index,
+                    span_id=llm_span_id,
                     model=model,
                     content=None,
                     finish_reason=None,
@@ -501,6 +507,7 @@ async def run_loop(
                 callbacks.on_llm,
                 LlmTurnInfo(
                     turn_index=turn_index,
+                    span_id=llm_span_id,
                     model=model,
                     content=None,
                     finish_reason=None,
@@ -536,6 +543,7 @@ async def run_loop(
                     callbacks.on_llm,
                     LlmTurnInfo(
                         turn_index=turn_index,
+                        span_id=llm_span_id,
                         model=model,
                         content=content,
                         finish_reason=getattr(response, "finish_reason", None),
@@ -567,6 +575,7 @@ async def run_loop(
                     callbacks.on_llm,
                     LlmTurnInfo(
                         turn_index=turn_index,
+                        span_id=llm_span_id,
                         model=model,
                         content=answer,
                         finish_reason=getattr(response, "finish_reason", None),
@@ -600,6 +609,7 @@ async def run_loop(
                     callbacks.on_llm,
                     LlmTurnInfo(
                         turn_index=turn_index,
+                        span_id=llm_span_id,
                         model=model,
                         content=content,
                         finish_reason=getattr(response, "finish_reason", None),
@@ -637,6 +647,7 @@ async def run_loop(
                 callbacks.on_llm,
                 LlmTurnInfo(
                     turn_index=turn_index,
+                    span_id=llm_span_id,
                     model=model,
                     content=content,
                     finish_reason=getattr(response, "finish_reason", None),
@@ -699,6 +710,7 @@ async def run_loop(
             callbacks.on_llm,
             LlmTurnInfo(
                 turn_index=turn_index,
+                span_id=llm_span_id,
                 model=model,
                 content=content,
                 finish_reason=getattr(response, "finish_reason", None),

@@ -25,11 +25,13 @@ def test_load_example_config() -> None:
     assert cfg.policy.default_deny == []
     assert cfg.sandbox.image == "python:3.12-slim"
     names = [s.name for s in cfg.mcp_servers]
-    assert names == ["calc", "calc-sandboxed", "remote-tools"]
+    assert names == ["calc", "calc-sandboxed", "test_runner", "remote-tools"]
     assert cfg.mcp_servers[0].transport == "stdio"
-    assert cfg.mcp_servers[2].transport == "http"
-    assert cfg.mcp_servers[2].url == "http://127.0.0.1:9100/mcp"
+    assert cfg.mcp_servers[3].transport == "http"
+    assert cfg.mcp_servers[3].url == "http://127.0.0.1:9100/mcp"
     assert cfg.mcp_servers[1].mounts == ["examples/mcp/calc_server.py:/opt/mcp/calc_server.py:ro"]
+    assert cfg.mcp_servers[2].sandbox is False
+    assert cfg.mcp_servers[2].enabled is True
 
 
 def test_defaults_when_no_config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
