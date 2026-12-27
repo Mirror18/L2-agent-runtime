@@ -74,7 +74,7 @@ def _docker_available() -> bool:
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
-    """校验配置、初始化 SQLite schema、检查沙箱 docker 与网关 Key 是否存在。"""
+    """校验配置、检查 PostgreSQL schema、检查沙箱 docker 与网关 Key 是否存在。"""
     try:
         config = AppConfig.load(args.config)
     except ConfigError as exc:

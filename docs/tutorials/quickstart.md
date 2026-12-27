@@ -14,7 +14,7 @@ export AICODING_GATEWAY_KEY='sk-aic-...'
 .venv/bin/agent check --config agent.toml
 ```
 
-`check` 校验 TOML、初始化 SQLite（`data/agent.db`）、检查 Docker（若配置沙箱）与网关 Key。
+`check` 校验 TOML、校验 PostgreSQL `l2` schema、检查 Docker（若配置沙箱）与网关 Key。
 
 ## 2. 运行一次任务
 
@@ -37,7 +37,7 @@ curl -s -X POST http://127.0.0.1:8200/v1/runs \
 curl -s http://127.0.0.1:8200/v1/runs?limit=20
 ```
 
-`POST /v1/runs` 同步执行，等 run 结束返回；运行记录写入 SQLite，可用 `agent runs list` / `agent runs show <run_id>` 查询。
+`POST /v1/runs` 同步执行，等 run 结束返回；运行记录写入 PostgreSQL（`l2` schema），可用 `agent runs list` / `agent runs show <run_id>` 查询。
 
 ## 4. 查看 Trace
 

@@ -1,4 +1,4 @@
-"""RunService：编排一次 run（串行锁 + MCP 生命周期 + SQLite 落盘 + Trace 事件）。
+"""RunService：编排一次 run（串行锁 + MCP 生命周期 + PostgreSQL 落盘 + Trace 事件）。
 
 公开接口：`RunService`、`RunResult`。
 `run()` 是唯一允许写 DB / 写 Trace / 持锁的入口；agent loop 本身仍是纯逻辑。
@@ -96,7 +96,7 @@ def _tool_call_dict(info: ToolCallInfo) -> dict[str, Any]:
 
 
 class RunService:
-    """执行 run 的编排服务：串行锁、事件 → Trace / SQLite、RunResult 组装。"""
+    """执行 run 的编排服务：串行锁、事件 → Trace / PostgreSQL、RunResult 组装。"""
 
     def __init__(
         self,
@@ -124,7 +124,7 @@ class RunService:
         mcp_manager: Any = None,
         env: dict[str, str] | None = None,
     ) -> "RunService":
-        """按配置构造真实依赖（SQLite / Trace / LLM 客户端 / MCPManager）。"""
+        """按配置构造真实依赖（PostgreSQL / Trace / LLM 客户端 / MCPManager）。"""
         owns_store = store is None
         actual_store = store or Store(
             config.server.database_url, schema=config.server.db_schema

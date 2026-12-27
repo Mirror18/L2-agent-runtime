@@ -104,8 +104,11 @@ class Store:
         min_size: int = 1,
         max_size: int = 10,
     ) -> None:
-        self.database_url = database_url or os.environ.get(
-            "AICODING_L2_DATABASE_URL", DEFAULT_DATABASE_URL
+        self.database_url = (
+            database_url
+            or os.environ.get("AICODING_L2_DATABASE_URL")
+            or os.environ.get("AICODING_DATABASE_URL")
+            or DEFAULT_DATABASE_URL
         )
         self.schema = schema or os.environ.get("AICODING_L2_DB_SCHEMA", DEFAULT_DB_SCHEMA)
         self.min_size = min_size

@@ -342,6 +342,7 @@ def _apply_env_overrides(
     """将契约环境变量覆盖到原始配置字典（不修改调用方数据以外的状态）。"""
     for env_key, field in (
         (ENV_DATABASE_URL, "database_url"),
+        ("AICODING_DATABASE_URL", "database_url"),
         (ENV_DB_SCHEMA, "db_schema"),
     ):
         value = env.get(env_key, "").strip()
@@ -353,6 +354,13 @@ def _apply_env_overrides(
             data["server"] = section
         if isinstance(section, dict):
             if only_if_missing and field in section:
+                continue
+            # 层专属变量优先于统一变量 AICODING_DATABASE_URL
+            if (
+                field == "database_url"
+                and env_key == "AICODING_DATABASE_URL"
+                and env.get(ENV_DATABASE_URL, "").strip()
+            ):
                 continue
             section[field] = value
 

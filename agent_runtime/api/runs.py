@@ -45,7 +45,7 @@ class CreateRunRequest(BaseModel):
 
 
 def serialize_run_record(r: RunRecord) -> dict[str, Any]:
-    """将 SQLite RunRecord 序列化为摘要字典。"""
+    """将 PostgreSQL RunRecord 序列化为摘要字典。"""
     return {
         "run_id": r.run_id,
         "trace_id": r.trace_id,
@@ -70,7 +70,7 @@ def serialize_run_record(r: RunRecord) -> dict[str, Any]:
 
 
 def serialize_run_detail(detail: RunDetail) -> dict[str, Any]:
-    """将 SQLite RunDetail（含轮次和工具调用明细）序列化为详情字典。"""
+    """将 PostgreSQL RunDetail（含轮次和工具调用明细）序列化为详情字典。"""
     run_dict = serialize_run_record(detail.run)
 
     turns_detail: list[dict[str, Any]] = []

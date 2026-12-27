@@ -10,13 +10,13 @@
 - 按会话 allow / deny 列表做工具权限控制，越权调用返回错误给模型（不中断任务）；
 - stdio MCP Server 可运行在 Docker 沙箱内（无网络 / 内存 / CPU / 超时限制）；
 - 上下文接近上限时做截断/摘要压缩，不崩溃；
-- 每次运行的轮次、工具调用、token、耗时写 SQLite，可查询；
+- 每次运行的轮次、工具调用、token、耗时写 PostgreSQL（`l2` schema），可查询；
 - 提供 CLI（`agent run "<task>"`）与 HTTP API（`:8200`）；
 - Trace 以 JSONL 写入 `$AICODING_TRACE_DIR`，与 L1 共享 `trace_id`。
 
 ## 当前状态
 
-**P0–P6 全部完成**：子 git / 环境勘察 / 架构与规范骨架；配置校验、SQLite 三表、Trace 与 `agent check`；
+**P0–P6 全部完成**：子 git / 环境勘察 / 架构与规范骨架；配置校验、PostgreSQL 三表、Trace 与 `agent check`；
 OpenAI 兼容 LLM 客户端与 MCP 双 transport；工具权限、上下文压缩、Agent loop、RunService 与 `agent run`；
 Docker 沙箱（无网络 / 内存 / CPU / 超时 / 只读 / 非 root）；HTTP API（`serve` / `runs list` / `runs show`）；
 全量测试、真实 L1+L0 链路联调取证与验收报告收口。详见 [`progress.md`](progress.md) 与 [`findings.md`](findings.md)。

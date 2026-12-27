@@ -28,7 +28,7 @@ agent_runtime/runner.py                 RunService：一次 run 的唯一编排�
         │                  manager.py   MCPManager：连接生命周期、工具聚合、按名调用             [P2]
         │                  sandbox.py   沙箱 `docker run` 参数构造、容器清理、docker 可用性检查  [P4]
         │
-        ├──────────────▶ agent_runtime/store/sqlite.py   runs / turns / tool_calls 三张表       [P1]
+        ├──────────────▶ agent_runtime/store/postgres.py runs / turns / tool_calls 三张表（l2 schema）[P1]
         ├──────────────▶ agent_runtime/trace.py          JSONL Trace（agent_run / llm / tool）  [P1]
         └──────────────▶ agent_runtime/config.py         TOML + env 只读配置（pydantic 校验）   [P1]
 ```
@@ -41,18 +41,18 @@ agent_runtime/runner.py                 RunService：一次 run 的唯一编排�
   （LLM 客户端协议、工具注册表协议、权限策略、事件回调），便于纯单测、不落盘不发网络。
 - `mcp` 只依赖 `mcp` SDK 与标准库（`asyncio.subprocess` 调 `docker` CLI 仅用于清理/探测）；
   `client.py` / `manager.py` 不 import `store` / `api` / `llm`。
-- `store` 只依赖标准库 `sqlite3` 与配置数据类，返回普通 dataclass；不 import `loop` / `mcp`。
+- `store` 只依赖 `asyncpg` 连接池与配置数据类，返回普通 dataclass；不 import `loop` / `mcp`。
 - `trace` 是横切工具，只依赖标准库；`loop` 不直接调用它（事件由 `runner` 通过回调统一落盘）。
 - `config` 不 import 任何 `agent_runtime.*` 模块。
 - 同步/异步边界：HTTP 调用、MCP 调用、FastAPI 路由、`loop` 全部 `async`；
-  SQLite 访问同步实现（MVP 单进程串行可接受），封在 `store/` 内。
+  PostgreSQL 访问异步实现（asyncpg 连接池），封在 `store/` 内。
 
 ## 2. 模块职责与公开接口
 
 | 模块 | 文件 | 公开接口 | 阶段 |
 |---|---|---|---|
 | 配置 | `agent_runtime/config.py` | `AppConfig.load(path?, env?)`；pydantic 模型（`ServerConfig` / `AgentConfig` / `GatewayConfig` / `PolicyConfig` / `SandboxConfig` / `MCPServerConfig`），`extra="forbid"`；校验失败抛 `ConfigError` | P1 |
-| 存储 | `agent_runtime/store/sqlite.py` | `Store(db_path)`：`init_schema()`；`create_run()` / `record_turn()` / `record_tool_call()` / `finish_run()` / `get_run()` / `get_run_detail()` / `list_runs()` | P1 |
+| 存储 | `agent_runtime/store/postgres.py` | `Store(db_url, schema=l2)`：`verify_schema()`；`create_run()` / `record_turn()` / `record_tool_call()` / `finish_run()` / `get_run()` / `get_run_detail()` / `list_runs()` | P1 |
 | 追踪 | `agent_runtime/trace.py` | `TraceWriter(trace_dir)`：`new_trace_id()` / `new_span_id()` / `emit(kind, name, ...)`；`$AICODING_TRACE_DIR/trace.jsonl` 追加 | P1 |
 | LLM 客户端 | `agent_runtime/llm.py` | `OpenAICompatClient(base_url, api_key, timeout)`：`chat_completion(payload, trace_id, timeout?, on_delta?) -> LLMResult`（`content` / `tool_calls` / `finish_reason` / `usage` / `latency_ms`）；`LLMError` | P2 |
 | MCP 工具模型 | `agent_runtime/mcp/tools.py` | `ToolBinding(server, tool, model_name, description, parameters)`；`to_openai_tools(bindings)`；`normalize_tool_result(CallToolResult) -> (text, is_error)`；`decode_model_name()` | P2 |
@@ -226,9 +226,9 @@ POST /v1/runs 或 CLI agent run
   不可用则退出非 0 并给出提示；同时校验 `mounts`（宿主路径存在、显式 `:ro`）并提示遗留容器。
 - 沙箱威胁模型见 `docs/explanation/sandbox-threat-model.md`（P4 交付）。
 
-### 3.7 SQLite 存储模型（`store/sqlite.py`）
+### 3.7 PostgreSQL 存储模型（`store/postgres.py`，schema `l2`，Flyway 迁移 `migrations/V1__init_schema.sql`）
 
-WAL 模式、`foreign_keys=ON`；三张表：
+三张表（`BIGSERIAL` 主键、`BOOLEAN` 标志、`search_path=l2,public`）：
 
 ```sql
 runs(
@@ -278,8 +278,8 @@ tool_calls(
 - 索引：`turns(run_id)`、`tool_calls(run_id)`、`runs(created_at)`。
 - 查询：`get_run_detail(run_id)` 返回 run + 按 `turn_index` 排序的 turns + tool_calls；
   `list_runs(limit, offset, status?)` 按 `created_at DESC`。
-- 取舍：不引入 ORM / 迁移框架（MVP 单文件建表 `CREATE TABLE IF NOT EXISTS`）；
-  同步 `sqlite3` + 单进程串行 run；后续如需并发再换写锁或连接池。
+- 取舍：不引入 ORM；DDL 由 Flyway 迁移管理，应用启动仅 `verify_schema()`；
+  异步 `asyncpg` 连接池 + 单进程串行 run。
 
 ### 3.8 HTTP API 与 CLI 契约
 
@@ -327,7 +327,7 @@ tool_calls(
 
 **配置结构（TOML，字段与 `docs/config.example.toml` 一致）**
 
-- `[server]`：`host`、`port`、`db_path`、`trace_dir`
+- `[server]`：`host`、`port`、`database_url`、`db_schema`、`trace_dir`
 - `[agent]`：`model`、`max_turns`、`max_tool_calls`、`tool_protocol`（`native` | `react_text`）、`use_stream`、
   `tool_timeout_s`、`connect_timeout_s`、`llm_timeout_s`、`context_window_tokens`、`compact_threshold_ratio`、
   `keep_recent_turns`、`tool_output_max_chars`、`summarize`
@@ -370,7 +370,7 @@ name / model / input_tokens / output_tokens / cost_usd / latency_ms / status / e
 ### 3.10 禁止黑盒与依赖白名单
 
 - **运行期依赖白名单**：`fastapi / uvicorn / httpx / pydantic / mcp` + Python 标准库
-  （`sqlite3`、`tomllib`、`asyncio`、`subprocess`、`uuid`、`json`、`hashlib`、`logging`、`argparse` 等）。
+  （`tomllib`、`asyncio`、`subprocess`、`uuid`、`json`、`hashlib`、`logging`、`argparse` 等）+ `asyncpg`。
 - **禁止**引入现成 Agent 框架：LangChain / LangGraph / OpenAI Agents SDK / mcp-agent / smolagents /
   Pydantic AI / CrewAI / AutoGen 等——agent loop、权限、压缩是本项目的核心作品，必须在本仓库可读可测。
 - **禁止**引入 `openai` SDK：用 `httpx` 直接调 OpenAI 兼容协议（与 L1 的 `OpenAICompatClient` 同风格）。

@@ -2,7 +2,7 @@
 
 公开接口：`RunRequest`、`LoopResult`、`LoopCallbacks`、`run_loop`。
 本模块是**纯逻辑**模块：LLM、工具执行、策略、压缩全部注入；
-不写 SQLite、不写 Trace、不启动子进程，只通过 `LoopCallbacks` 上报事件。
+不写数据库、不写 Trace、不启动子进程，只通过 `LoopCallbacks` 上报事件。
 """
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ class RunRequest:
 
 @dataclass(slots=True)
 class LlmTurnInfo:
-    """单轮模型调用的观测信息（供 runner 写 Trace/SQLite）。"""
+    """单轮模型调用的观测信息（供 runner 写 Trace/数据库）。"""
 
     turn_index: int
     model: str

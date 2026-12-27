@@ -14,6 +14,8 @@
 | `AICODING_TRACE_DIR` | `server.trace_dir` |
 | `AICODING_GATEWAY_URL` | `gateway.base_url` |
 | `AICODING_GATEWAY_KEY` | 网关 Bearer Key（默认由 `gateway.api_key_env` 指定读取此变量） |
+| `AICODING_L2_DATABASE_URL` | `server.database_url`（兜底 `AICODING_DATABASE_URL`） |
+| `AICODING_L2_DB_SCHEMA` | `server.db_schema` |
 
 优先级：命令行 > 环境变量 > TOML > 内置默认。校验失败抛 `ConfigError`。
 
@@ -25,7 +27,8 @@
 |---|---|---|---|
 | `host` | str | `"127.0.0.1"` | 监听地址 |
 | `port` | int | `8200` | 1–65535 |
-| `db_path` | str | `"data/agent.db"` | SQLite 路径 |
+| `database_url` | str | `"postgresql://aicoding:aicoding@127.0.0.1:55432/aicoding"` | PostgreSQL 连接串 |
+| `db_schema` | str | `"l2"` | 本层 schema（Flyway 管理） |
 | `trace_dir` | str | `"./traces"` | Trace JSONL 目录 |
 
 ### `[agent]`
