@@ -46,6 +46,7 @@
 - [`explanation/references.md`](explanation/references.md)：成熟项目调研对照（14 个项目，采纳与不采纳）。
 - [`explanation/agent-loop.md`](explanation/agent-loop.md)：ReAct 循环状态机、消息协议、终止与错误处理、上下文压缩、权限判定、RunService 编排。
 - [`explanation/sandbox-threat-model.md`](explanation/sandbox-threat-model.md)：Docker 沙箱威胁模型（资产、信任边界、攻击面、控制措施、残留风险）。
+- [`explanation/testing-architecture.md`](explanation/testing-architecture.md)：测试设计、测试目录架构、asyncpg/MCP/Docker 测试分层与替身。
 
 ## 阶段报告：[`phase-reports/`](phase-reports/README.md)
 
