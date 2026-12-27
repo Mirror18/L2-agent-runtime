@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 LAYER = "L2"
 TRACE_FILENAME = "trace.jsonl"
 TRACE_KINDS = frozenset(
-    {"llm", "tool", "agent_run", "workflow_step", "workflow_run", "approval", "eval"}
+    {"llm", "tool", "agent_run", "workflow_step", "workflow_run", "approval", "eval", "app_task"}
 )
 
 _WRITE_LOCK = threading.Lock()
