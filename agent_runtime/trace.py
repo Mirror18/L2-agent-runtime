@@ -139,7 +139,21 @@ class TraceWriter:
         return event
 
     def write(self, event: Mapping[str, Any]) -> bool:
-        """追加写入一条事件；成功返回 True，失败告警并返回 False。"""
+        """写入一条事件：db 模式直写 PG traces.spans，否则追加 JSONL；失败告警不中断主流程。"""
+        import os
+        import sys
+        if os.environ.get("AICODING_TRACE_BACKEND", "file").lower() == "db":
+            try:
+                root = str(Path(__file__).resolve().parents[2])
+                if root not in sys.path:
+                    sys.path.insert(0, root)
+                from platform_bridge.trace_client import write_event
+                write_event(dict(event))
+                return True
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("event=degrade component=trace_db reason=insert_failed fallback=none trace_id=%s error=%s",
+                               event.get("trace_id"), exc)
+                return False
         line = json.dumps(dict(event), ensure_ascii=False)
         try:
             with _WRITE_LOCK:

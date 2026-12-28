@@ -4,6 +4,10 @@
 """
 from __future__ import annotations
 
+import os
+import sys
+from pathlib import Path
+
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -43,6 +47,10 @@ def create_app(
     service: RunService | None = None,
 ) -> FastAPI:
     """创建并配置 FastAPI 应用实例。"""
+    _root = str(Path(__file__).resolve().parents[3])
+    if _root not in sys.path: sys.path.insert(0, _root)
+    from platform_bridge.log_config import install_fastapi_trace_middleware
+
     app = FastAPI(
         title="L2 Agent 运行时",
         description="L2 Agent 运行时 HTTP API（POST /v1/runs, GET /v1/runs*）",
@@ -50,14 +58,18 @@ def create_app(
         lifespan=lifespan,
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["X-Trace-Id"],
-    )
+    install_fastapi_trace_middleware(app, layer="L2", service="l2-agent")
+
+    # 微服务模式（AICODING_CORS_STANDALONE=false）下 CORS 收口到 api-gateway，避免双头
+    if os.environ.get("AICODING_CORS_STANDALONE", "true").lower() != "false":
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=["X-Trace-Id"],
+        )
     app.state.config = config
     app.state.store = store
     app.state.service = service
