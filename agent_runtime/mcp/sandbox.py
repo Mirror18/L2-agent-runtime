@@ -25,7 +25,7 @@ from agent_runtime.config import MCPServerConfig, SandboxConfig
 
 logger = logging.getLogger(__name__)
 
-CONTAINER_PREFIX = "aicoding-l2-"
+CONTAINER_PREFIX = "aicoding-l2-sbx-"
 _NAME_UNSAFE_RE = re.compile(r"[^a-zA-Z0-9_-]")
 _DOCKER_INFO_TIMEOUT_S = 5.0
 _CLEANUP_TIMEOUT_S = 10.0

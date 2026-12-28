@@ -12,6 +12,13 @@ from typing import Any, Mapping
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+def _unwrap_payload(data):
+    """兼容统一包络与旧版原生响应（独立进程/部署场景无需额外 PYTHONPATH）。"""
+    if isinstance(data, dict) and {"code", "message", "data", "trace_id"}.issubset(data.keys()):
+        return data["data"]
+    return data
+
+
 logger = logging.getLogger(__name__)
 
 

@@ -631,13 +631,13 @@ def test_check_reports_docker_ok_and_leftovers(
     monkeypatch.setattr(
         sandbox_mod,
         "list_sandbox_containers",
-        lambda: ["aicoding-l2-calc-deadbeef"],
+        lambda: ["aicoding-l2-sbx-calc-deadbeef"],
     )
     rc = cli.main(["check", "--config", str(cfg)])
     out = json.loads(capsys.readouterr().out)
     assert rc == 0
     assert out["docker_ok"] is True
-    assert out["leftover_sandbox_containers"] == ["aicoding-l2-calc-deadbeef"]
+    assert out["leftover_sandbox_containers"] == ["aicoding-l2-sbx-calc-deadbeef"]
     assert any("遗留" in w for w in out["warnings"])
 
 
