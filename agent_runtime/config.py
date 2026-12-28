@@ -296,6 +296,7 @@ class AppConfig(BaseModel):
             data = parsed
 
         if env is None:
+            _apply_nacos_overrides(data)
             _apply_env_overrides(data, dotenv, only_if_missing=True)
             _apply_env_overrides(data, process_env)
         else:
@@ -332,6 +333,66 @@ def _resolve_config_path(
     if default_candidate.is_file():
         return default_candidate
     return None
+
+
+def _apply_nacos_overrides(data: dict[str, Any]) -> None:
+    """从 Nacos l2.yaml 覆盖配置（env 覆盖在之后执行，优先级 env > Nacos > TOML）。"""
+    if not os.environ.get("AICODING_NACOS_SERVER", "").strip():
+        return
+    import sys
+    from pathlib import Path as _Path
+
+    _root = str(_Path(__file__).resolve().parents[2])
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
+    from platform_bridge import nacos_config
+
+    flat = nacos_config.load("l2-agent")
+    if not flat:
+        return
+
+    def _set(section: str, field: str, nkey: str, cast=str):
+        val = flat.get("aicoding." + nkey)
+        if val is None or val == "":
+            return
+        try:
+            value = cast(val)
+        except (TypeError, ValueError):
+            return
+        sec = data.get(section)
+        if not isinstance(sec, dict):
+            sec = {}
+            data[section] = sec
+        sec[field] = value
+
+    _set("server", "db_schema", "server.db-schema")
+    _set("gateway", "base_url", "gateway-url")
+    _set("agent", "model", "agent.model")
+    _set("agent", "max_turns", "agent.max-turns", int)
+    _set("agent", "max_tool_calls", "agent.max-tool-calls", int)
+    _set("agent", "temperature", "agent.temperature", float)
+    _set("agent", "tool_protocol", "agent.tool-protocol")
+    _set("agent", "use_stream", "agent.use-stream", _to_bool)
+    _set("agent", "tool_timeout_s", "agent.tool-timeout-s", float)
+    _set("agent", "connect_timeout_s", "agent.connect-timeout-s", float)
+    _set("sandbox", "image", "sandbox.image")
+    _set("sandbox", "memory", "sandbox.memory")
+    _set("sandbox", "cpus", "sandbox.cpus", float)
+    _set("sandbox", "pids_limit", "sandbox.pids-limit", int)
+    _set("sandbox", "network", "sandbox.network", _to_bool)
+    _set("sandbox", "read_only", "sandbox.read-only", _to_bool)
+    _set("sandbox", "startup_timeout_s", "sandbox.startup-timeout-s", float)
+
+
+def _to_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"非法布尔值: {value!r}")
 
 
 def _apply_env_overrides(

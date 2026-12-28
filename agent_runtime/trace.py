@@ -139,19 +139,25 @@ class TraceWriter:
         return event
 
     def write(self, event: Mapping[str, Any]) -> bool:
-        """写入一条事件：db 模式直写 PG traces.spans，否则追加 JSONL；失败告警不中断主流程。"""
+        """写入一条事件：Nacos/env 指定 db 模式时写 PG，否则追加 JSONL；失败告警不中断主流程。"""
         import os
         import sys
-        if os.environ.get("AICODING_TRACE_BACKEND", "file").lower() == "db":
+        use_db = False
+        try:
+            root = str(Path(__file__).resolve().parents[2])
+            if root not in sys.path:
+                sys.path.insert(0, root)
+            from platform_bridge.trace_client import backend
+            use_db = backend() == "db"
+        except Exception:  # noqa: BLE001
+            use_db = os.environ.get("AICODING_TRACE_BACKEND", "file").lower() == "db"
+        if use_db:
             try:
-                root = str(Path(__file__).resolve().parents[2])
-                if root not in sys.path:
-                    sys.path.insert(0, root)
                 from platform_bridge.trace_client import write_event
-                write_event(dict(event))
+                write_event(dict(event), trace_dir=self.trace_dir)
                 return True
             except Exception as exc:  # noqa: BLE001
-                logger.warning("event=degrade component=trace_db reason=insert_failed fallback=none trace_id=%s error=%s",
+                logger.warning("event=degrade component=trace_db reason=insert_failed fallback=jsonl trace_id=%s error=%s",
                                event.get("trace_id"), exc)
                 return False
         line = json.dumps(dict(event), ensure_ascii=False)
