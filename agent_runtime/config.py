@@ -366,6 +366,7 @@ def _apply_nacos_overrides(data: dict[str, Any]) -> None:
         sec[field] = value
 
     _set("server", "db_schema", "server.db-schema")
+    _set("server", "database_url", "database.url")
     _set("gateway", "base_url", "gateway-url")
     _set("agent", "model", "agent.model")
     _set("agent", "max_turns", "agent.max-turns", int)
