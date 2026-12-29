@@ -39,7 +39,7 @@ AICODING_GATEWAY_KEY="$AICODING_GATEWAY_KEY" .venv/bin/agent run \
 ```
 
 被拒工具不实际调用，回填 `[tool denied] Tool 'calc.multiply' is denied by policy.`；
-SQLite `tool_calls.denied=1, is_error=1`，模型收到错误后自纠，run 仍可 `ok`。
+PG `l2.tool_calls.denied=1, is_error=1`，模型收到错误后自纠，run 仍可 `ok`。
 
 ## 5. 跨层 Trace 验证
 

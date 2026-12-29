@@ -16,10 +16,10 @@ runner.py (RunService：锁 + 编排 + 落盘 + Trace)
 
 - `run_loop(request, cfg, llm, tools, policy, callbacks, executor?, trace_id?)` 的
   `llm` / `tools` / `policy` 全部注入，因此单测可用 `tests/stubs/llm.py`（`StubLLM`）与
-  `tests/stubs/tools.py`（`FakeTools`）覆盖状态机，不启动子进程、不碰 SQLite。
+  `tests/stubs/tools.py`（`FakeTools`）覆盖状态机，不启动子进程、不碰数据库。
 - 循环只通过 `LoopCallbacks`（`on_llm` / `on_tool` / `on_turn` / `on_compaction`）上报观测事件；
   回调可以是同步或 async，回调内部异常只记 warning，不影响 run。
-- `runner.py` 是唯一写 SQLite 与 Trace 的地方：把回调事件转成 `turns` / `tool_calls` 行与
+- `runner.py` 是唯一写 PostgreSQL（`l2` schema）与 Trace 的地方：把回调事件转成 `turns` / `tool_calls` 行与
   `llm` / `tool` Trace 事件，run 结束写 `agent_run` 根事件。
 
 ## 2. 状态机
@@ -153,9 +153,9 @@ agent run "<task>" [--config PATH] [--model M] [--allow RULE ...] [--deny RULE .
 | token 估算、阈值、截断、配对不变量、摘要/降级/硬上限 | `tests/test_context.py`（12 项） |
 | native 主协议：多工具、max_turns、max_tool_calls、isError/异常/未知工具/坏参数、压缩、LLM 失败 | `tests/test_loop.py`（14 项） |
 | react_text 协议：工具→最终答案、解析失败重试、deny 生效 | `tests/test_loop.py` + `tests/test_runner.py` |
-| 真实 stdio MCP（2 个工具）+ stub LLM 端到端：SQLite 三表 + Trace 三类事件 + 共享 `trace_id` | `tests/test_runner.py` |
-| deny 工具被拒且 Agent 收到 `[tool denied]` 后继续并完成（Trace/SQLite 记 denied） | `tests/test_runner.py::test_runner_denied_tool_agent_continues_and_records_denied` |
-| max_turns 生效（status/SQLite/Trace） | `tests/test_loop.py`、`tests/test_runner.py` |
+| 真实 stdio MCP（2 个工具）+ stub LLM 端到端：PostgreSQL `l2` 三表 + Trace 三类事件 + 共享 `trace_id` | `tests/test_runner.py` |
+| deny 工具被拒且 Agent 收到 `[tool denied]` 后继续并完成（Trace/PG 记 denied） | `tests/test_runner.py::test_runner_denied_tool_agent_continues_and_records_denied` |
+| max_turns 生效（status/PG/Trace） | `tests/test_loop.py`、`tests/test_runner.py` |
 | >80% 触发压缩不崩溃且消息配对合法、run 完成 | `tests/test_context.py`、`tests/test_loop.py`、`tests/test_runner.py` |
 | `agent run "<task>"` 一条命令跑通（stub 网关 + 真实 stdio MCP） | `tests/test_cli.py::test_run_prints_answer_and_records_json` |
 | 并发 run 串行执行（Lock）、显式 `trace_id` 透传 | `tests/test_runner.py` |

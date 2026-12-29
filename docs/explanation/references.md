@@ -43,7 +43,7 @@
 | 6 | **工具调用超时** | OpenAI Agents SDK 函数工具 `timeout` + `error_as_result` 默认；SWE-agent `execution_timeout` / `max_consecutive_execution_timeouts` | `tool_timeout_s`（默认 30s）用 `asyncio.wait_for` 包裹 `call_tool`；超时转工具错误消息；沙箱 server 超时后 `docker rm -f` 兜底并标记失效 |
 | 7 | **工具发现缓存 + 连接超时** | OpenAI Agents MCP server `cache_tools_list`、`client_session_timeout_seconds`；mcp-agent 生命周期管理 | `MCPManager` 懒连接、`list_tools` 缓存一次、`connect_timeout_s`；单个 server 失败降级（不阻塞 run），进程/应用退出时统一关闭 |
 | 8 | **上下文压缩（阈值触发）** | Pydantic AI Harness compaction / OpenAI Agents Sessions 的对话历史管理思路 | 自写简化版：`estimate_tokens` 保守启发式，> 80% 窗口触发；保留 system + 最近 N 个用户轮组，其余交给 LLM 摘要（失败降级规则摘要）追加到 system；消息配对不变量；不引入向量记忆/tiktoken |
-| 9 | **运行记录 SQLite 持久化** | OpenAI Agents `SQLiteSession`（`sessions` + `messages` 两表） | 更偏审计与评测的 `runs / turns / tool_calls` 三表：记录 token、耗时、is_error、denied、参数与结果，供 `agent runs` 查询与 L5 评测取数 |
+| 9 | **运行记录持久化** | OpenAI Agents `SQLiteSession`（`sessions` + `messages` 两表） | 更偏审计与评测的 `runs / turns / tool_calls` 三表（现落共享 PostgreSQL `l2` schema）：记录 token、耗时、is_error、denied、参数与结果，供 `agent runs` 查询与 L5 评测取数 |
 | 10 | **Docker 隔离执行工具/服务端** | smolagents：`LocalPythonExecutor` 不是安全边界，推荐 Docker/E2B/Modal，`DockerExecutor` 透传 `container_run_kwargs`；SWE-agent 默认容器内运行 + 超时；docker/mcp-gateway 每个 MCP server 一个隔离容器、最小权限、secrets 不走 env；OpenHands 推荐 Docker 沙箱 | `sandbox.py` 用 `docker run -i --rm --network none --memory 256m --cpus 0.5 --pids-limit 64 --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534` 包装 stdio MCP Server；只注入显式配置的 env；超时/退出 `docker rm -f` 兜底 |
 | 11 | **工具输出精简、空结果显式文案** | SWE-agent ACI：限制每次输出量（100 行）、空输出给明确提示 | 单条工具结果按 `tool_output_max_chars` 截断（头尾保留）；空结果统一为 `(tool returned no output)`；不搬 linter（L2 不是编码专用） |
 | 12 | **Trace span 父子结构** | 父仓库 `docs/integration.md` 的 JSONL 字段 + OpenTelemetry/OpenAI Agents tracing 的 span 概念 | `trace.py`：`agent_run` 为根 span，`llm` / `tool` 为其子 span；共享 `trace_id`，调用 L1 时通过 `X-Trace-Id` 透传 |
@@ -62,9 +62,9 @@
 | guardrails / evals 平台 / 托管 tracing UI | OpenAI Agents guardrails/tracing、Pydantic Evals、LangSmith | 评测与门禁由 L5 负责；Trace 沿用父契约 JSONL，不引入外部 tracing 服务 |
 | HITL 审批暂停/恢复、逐调用确认对话框 | OpenAI Agents interruptions/approvals、ADK tool confirmation、Claude PreToolUse `ask` | L2 MVP 只做静态 allow/deny；审批流归 L3 workflow 的 `approval` 步骤 |
 | Responses API / hosted tools / computer use / realtime / voice | OpenAI Agents SDK、ADK | L2 只支持 OpenAI Chat Completions 兼容协议（父契约） |
-| 长期记忆 / 向量记忆 / 跨 run 会话复用 | 父 BOUNDARY 后续迭代、LangGraph memory、OpenAI Agents Sessions 跨 run 记忆 | 明确非目标；每 run 使用独立消息列表，只把记录落 SQLite |
+| 长期记忆 / 向量记忆 / 跨 run 会话复用 | 父 BOUNDARY 后续迭代、LangGraph memory、OpenAI Agents Sessions 跨 run 记忆 | 明确非目标；每 run 使用独立消息列表，只把记录落 PostgreSQL `l2` schema |
 | 工具市场 / MCP Registry / 联网安装 | MCP Registry、docker mcp catalog | 非目标；MCP server 由配置显式声明，不做一键安装（对应 SEP-1024 的同意要求由人工编辑配置替代） |
-| Redis / PostgreSQL / 分布式限流 / 多租户 RBAC | 企业级网关与平台能力 | 非目标；SQLite 单进程满足 MVP |
+| 分布式限流 / 多租户 RBAC / 平台鉴权 | 平台横切能力 | 归 `api-gateway` + `auth-service`（见父仓库 `docs/api-conventions.md`）；L2 不自建 |
 
 ## 4. 与父仓库契约的关系
 

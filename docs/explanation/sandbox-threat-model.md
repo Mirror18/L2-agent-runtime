@@ -12,7 +12,7 @@
 | 宿主进程与内核 | 其他服务（L0/L1 网关）、宿主稳定性与资源 |
 | 网络与内网 | 宿主所在内网、云元数据服务（`169.254.169.254`）、外网数据外渗通道 |
 | 宿主 Docker daemon | daemon 为 root 等价权限；容器逃逸/daemon 滥用即失去一切隔离 |
-| 运行时数据 | SQLite `runs/turns/tool_calls`、Trace JSONL、网关 Key |
+| 运行时数据 | PostgreSQL `l2.runs/turns/tool_calls`、Trace（JSONL 或 PG `traces.spans`）、网关 Key |
 | 模型上下文 | 工具输出进入模型上下文，恶意输出可诱导后续调用（提示注入） |
 
 ## 2. 信任边界与假设

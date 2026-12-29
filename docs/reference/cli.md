@@ -7,7 +7,7 @@
 
 | 命令 | 说明 |
 |---|---|
-| `agent check` | 校验配置、初始化 SQLite、检查 Docker 沙箱（含 mounts 校验与遗留容器提示）与网关 Key |
+| `agent check` | 校验配置与 PostgreSQL schema（`l2`）、检查 Docker 沙箱（含 mounts 校验与遗留容器提示）与网关 Key |
 | `agent run "<task>"` | 执行一次 Agent run |
 | `agent serve` | 启动 HTTP API（uvicorn，默认 `127.0.0.1:8200`） |
 | `agent runs list` | 列出运行记录 |

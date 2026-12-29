@@ -104,7 +104,7 @@
 | P2 | `llm.py`、`mcp/tools.py`、`mcp/client.py`、`mcp/manager.py`、`tests/stubs/mcp_stdio_server.py`、`examples/mcp/` 示例 server | stub LLM 的流式/非流式 tool_calls 与 usage 聚合全绿；真实 stdio（示例 server）+ 真实 Streamable HTTP 的 `list_tools` / `call_tool` 全绿；连接失败 / 超时 / `isError` 处理覆盖 |
 | P3 | `policy.py`、`context.py`、`loop.py`、`runner.py`、CLI `agent run`、`docs/explanation/agent-loop.md` | mock LLM + 2 个以上工具的端到端 run 成功；deny 工具被拒后 Agent 继续并最终完成；`max_turns` 生效；>80% 上下文触发压缩且不崩溃、消息配对合法；`agent run "<task>"` 一条命令跑通 |
 | P4 | `mcp/sandbox.py`、沙箱配置示例、`examples/mcp/` 沙箱可运行示例、`docs/reference/tool-protocol.md`、`docs/explanation/sandbox-threat-model.md` | 真实 Docker 沙箱：工具发现 + 调用通过；容器内无外网；内存/CPU/超时超限被限制并终止；无残留容器；`agent check` 能检测 docker 可用性 |
-| P5 | `api/app.py`、`api/runs.py`、CLI `serve` / `runs`、SQLite 查询、Trace 三类事件 | TestClient 覆盖 `/healthz`、`POST /v1/runs`、`GET /v1/runs/{run_id}`、`GET /v1/runs`（含 404/422）；运行记录轮次/工具/token/耗时可查；Trace `agent_run`/`llm`/`tool` 字段齐全、共享 `trace_id`、`X-Trace-Id` 传给 L1 |
+| P5 | `api/app.py`、`api/runs.py`、CLI `serve` / `runs`、PostgreSQL 查询、Trace 三类事件 | TestClient 覆盖 `/healthz`、`POST /v1/runs`、`GET /v1/runs/{run_id}`、`GET /v1/runs`（含 404/422）；运行记录轮次/工具/token/耗时可查；Trace `agent_run`/`llm`/`tool` 字段齐全、共享 `trace_id`、`X-Trace-Id` 传给 L1 |
 | P6 | 全量测试、真实 L1+L0 链路联调（native `tool_calls` 端到端；`react_text` 可选降级单测）、`docs/project_report.md`、BOUNDARY 验收逐条证据 | 全部测试通过；端到端验收全绿；`git status` clean |
 
 ## 6. 工作区初始化检查单

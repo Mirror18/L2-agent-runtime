@@ -21,7 +21,7 @@ CLI / HTTP :8200
       │  RunRequest{task, model?, tools_allow?, tools_deny?, max_turns?, trace_id?}
       ▼
 RunService（串行锁 + 编排）
-      ├─▶ Store(SQLite)：runs / turns / tool_calls
+      ├─▶ Store(PostgreSQL l2 schema)：runs / turns / tool_calls
       ├─▶ TraceWriter(JSONL)：agent_run / llm / tool（共享 trace_id）
       ▼
 run_loop
@@ -32,7 +32,7 @@ run_loop
 ```
 
 关键取舍：**`loop` 是纯逻辑模块**（LLM、工具、策略、压缩、回调全部注入），`runner` 是唯一负责落盘、
-写 Trace、持锁的编排者。这样单测可以不起 HTTP、不碰 SQLite、不起子进程，验证循环状态机与消息不变量。
+写 Trace、持锁的编排者。这样单测可以不起 HTTP、不碰 PostgreSQL、不起子进程，验证循环状态机与消息不变量。
 
 ## 3. 为什么自写 Agent loop（而不是用现成框架）
 
@@ -42,7 +42,7 @@ run_loop
   手写（与 L1 的 `OpenAICompatClient` 同风格），不引入 `openai` SDK —— 少一个重依赖、协议字段完全可控、
   便于用 `MockTransport` 做确定性测试。
 - 借鉴的是成熟项目的**机制**（见 `references.md` §2）：max_turns 终止、工具错误回模型自纠、
-  isError 语义、deny 优先权限、超时 error-as-result、SQLite 记录、Docker 隔离等。
+  isError 语义、deny 优先权限、超时 error-as-result、运行记录持久化、Docker 隔离等。
 
 ### 3.1 native tool_calls 为主协议 + `react_text` 可选降级
 
@@ -139,17 +139,18 @@ run_loop
 
 ## 8. 持久化与可观测
 
-- **SQLite 三张表**（`runs / turns / tool_calls`）：不是只存对话历史。L2 的运行记录要服务三件事：
+- **PostgreSQL `l2` schema 三张表**（`runs / turns / tool_calls`）：不是只存对话历史。L2 的运行记录要服务三件事：
   ① 可查询的审计（每次 run 的轮次、工具调用、token、耗时）；② L5 评测取证（失败归因、统计）；
   ③ API `GET /v1/runs*` 的数据源。所以把工具调用单独成表（含 `server/tool/arguments/result/is_error/denied`），
   turns 记录每轮 assistant 内容与 token/耗时。
-- **SQLite 而非 Postgres/Redis**：单进程、单文件、标准库 `sqlite3` 零依赖；WAL 模式；
-  同步访问封在 `store/`；单进程串行 run 无需分布式锁。后续要并发再替换实现。
+- **统一到共享 PostgreSQL（`l2` schema，Flyway 迁移）**：存储访问封在 `store/postgres.py`（`asyncpg` 连接池），
+  应用启动/CLI `agent check` 通过 `verify_schema()` 校验迁移；无 SQLite 兼容分支。
+  单进程串行 run 无需分布式锁，后续并发扩展可在同 schema 上做。
 - **Trace 两类 `llm` 事件**：L2 调 L1 时带 `X-Trace-Id`，所以同一 `trace_id` 下会同时有
   L2 写的 `llm`（运行时侧观测：含 `turn`、`finish_reason`、`tool_call_count`）与 L1 写的 `llm`
   （网关侧观测：含上游模型、网关成本）。两者都是父契约的合法事件，用 `layer` 区分；
   整条链路按 `trace_id` 串联成树：`agent_run`（L2 root）→ `tool`（L2）/ `llm`（L2）与 L1 的 `llm`。
-- **JSONL 追加 + 写失败只告警**：与 L1 相同策略；观测失败不能影响业务返回；`cost_usd` 在 L2 恒为 0
+- **Trace（`file` 默认 JSONL；微服务/`db` 模式直写 PG）**：与 L1 相同策略；观测失败不能影响业务返回；`cost_usd` 在 L2 恒为 0
   （成本由 L1 记录，避免重复计费）。
 
 ## 9. 跨层联动与失败策略
@@ -178,6 +179,6 @@ run_loop
 
 采纳/不采纳项的完整来源对照见 `references.md`：
 - 采纳：tool_calls 循环与 max_turns、isError 自纠、官方 MCP SDK 双 transport、权限 deny 优先、
-  工具超时 error-as-result、上下文压缩、SQLite 记录、Docker 隔离参数、工具输出精简、span 追踪；
+  工具超时 error-as-result、上下文压缩、运行记录持久化、Docker 隔离参数、工具输出精简、span 追踪；
 - 不采纳：多 Agent、CodeAgent、durable execution、MCP 反向能力、控制面/网关、云沙箱、多 provider 直连、
   guardrails/评测平台、审批暂停恢复、长期记忆、工具市场。

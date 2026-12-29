@@ -9,7 +9,7 @@
 |---|---|---|
 | `../BOUNDARY.md` | 目标、最小 MVP 范围、验收标准、前置依赖、层间契约（父仓库也跟踪） | P0 |
 | `../README.md` | 项目入口、定位、快速开始、文档导航 | P0 |
-| `../ARCHITECTURE.md` | 分层与依赖方向、模块接口表、run 生命周期、Agent loop、MCP 接入、权限、上下文压缩、Docker 沙箱、SQLite、Trace、API/CLI/配置契约、禁止黑盒约束、文档架构 | P0 起持续 |
+| `../ARCHITECTURE.md` | 分层与依赖方向、模块接口表、run 生命周期、Agent loop、MCP 接入、权限、上下文压缩、Docker 沙箱、PostgreSQL `l2` 数据模型、Trace、API/CLI/配置契约、禁止黑盒约束、文档架构 | P0 起持续 |
 | `../CONVENTIONS.md` | 代码 / 测试 / 文档 / 提交规范、阶段 DoD、初始化检查单 | P0 |
 | `../task_plan.md` | P0–P6 阶段计划、目录规划、BOUNDARY 验收对照、风险与对策、执行命令 | P0 起持续 |
 | `../findings.md` | 实测事实与数字（环境勘察、L0 工具调用能力、成熟项目调研、各阶段实测） | P0 起持续 |
@@ -42,7 +42,7 @@
 
 ## 解释（原理与取舍）：[`explanation/`](explanation/README.md)
 
-- [`explanation/design.md`](explanation/design.md)：native tool_calls 与 react_text 降级、权限 deny 优先、上下文压缩追加 system、Docker CLI 包装 stdio、SQLite 三表、Trace 双 llm 事件、单进程串行。
+- [`explanation/design.md`](explanation/design.md)：native tool_calls 与 react_text 降级、权限 deny 优先、上下文压缩追加 system、Docker CLI 包装 stdio、PostgreSQL `l2` 三表、Trace 双 llm 事件、单进程串行。
 - [`explanation/references.md`](explanation/references.md)：成熟项目调研对照（14 个项目，采纳与不采纳）。
 - [`explanation/agent-loop.md`](explanation/agent-loop.md)：ReAct 循环状态机、消息协议、终止与错误处理、上下文压缩、权限判定、RunService 编排。
 - [`explanation/sandbox-threat-model.md`](explanation/sandbox-threat-model.md)：Docker 沙箱威胁模型（资产、信任边界、攻击面、控制措施、残留风险）。

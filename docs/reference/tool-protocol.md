@@ -43,7 +43,7 @@ mcp/manager.py  MCPManager：懒连接、聚合、工具注册表、调用分发
 
 ## 3. 工具命名与 schema 转换（`mcp/tools.py`）
 
-- 内部唯一标识：`(server, tool)`，可读全限定名 `server.tool`（权限规则、Trace `name`、SQLite 用）。
+- 内部唯一标识：`(server, tool)`，可读全限定名 `server.tool`（权限规则、Trace `name`、PG `l2.tool_calls` 落库用）。
 - 发给模型（OpenAI function name 需匹配 `^[a-zA-Z0-9_-]{1,64}$`）：
   `<server_safe>__<tool_safe>`，非法字符替换 `_`；超过 64 字符或与已有名字冲突时
   取 `base[:55] + "_" + sha1("server.tool")[:8]`（≤ 64）；仍冲突时追加序号兜底。
