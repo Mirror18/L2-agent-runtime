@@ -376,6 +376,7 @@ def _apply_nacos_overrides(data: dict[str, Any]) -> None:
     _set("agent", "use_stream", "agent.use-stream", _to_bool)
     _set("agent", "tool_timeout_s", "agent.tool-timeout-s", float)
     _set("agent", "connect_timeout_s", "agent.connect-timeout-s", float)
+    _set("agent", "llm_timeout_s", "agent.llm-timeout-s", float)
     _set("sandbox", "image", "sandbox.image")
     _set("sandbox", "memory", "sandbox.memory")
     _set("sandbox", "cpus", "sandbox.cpus", float)
